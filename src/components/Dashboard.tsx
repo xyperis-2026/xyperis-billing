@@ -72,16 +72,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
   return (
     <div className="space-y-6">
       {/* Executive Welcome Banner */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-5 shadow-xs">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
             <span className="font-semibold text-slate-700 dark:text-slate-300">Financial Cycle 2025–26</span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
             <span>Q4 Active</span>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
             <span className="font-mono text-slate-600 dark:text-slate-400">POS: {company.stateCode}-{company.state}</span>
           </div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white mt-1.5 tracking-tight">
+          <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white mt-1.5 tracking-tight">
             Welcome back, {currentUser.name}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -89,17 +89,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+        <div className="flex flex-col min-[400px]:flex-row flex-wrap items-stretch min-[400px]:items-center gap-2 sm:gap-2.5 shrink-0">
           <button
             onClick={onNewInvoice}
-            className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
+            className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-lg shadow-xs transition-colors flex items-center justify-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Generate Tax Invoice</span>
           </button>
           <button
             onClick={onNewQuote}
-            className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors flex items-center justify-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New Quotation</span>
@@ -108,17 +108,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </div>
 
       {/* KPI Cards (Stripe / Linear clean metric presentation) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {/* Metric 1: Realized Revenue */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs min-w-0">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
             <span>Total Realized Revenue</span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
               <TrendingUp className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums tracking-tight">
+            <span className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums tracking-tight break-words">
               {formatINR(totalRevenue)}
             </span>
           </div>
@@ -128,15 +128,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         {/* Metric 2: Pending Receivables */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs min-w-0">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
             <span>Pending Receivables</span>
-            <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+            <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
               <Clock className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-2xl font-bold text-amber-600 dark:text-amber-400 font-mono tabular-nums tracking-tight">
+            <span className="text-xl sm:text-2xl font-bold text-amber-600 dark:text-amber-400 font-mono tabular-nums tracking-tight break-words">
               {formatINR(pendingAmount)}
             </span>
           </div>
@@ -146,15 +146,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         {/* Metric 3: Overdue Amount */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs min-w-0">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
             <span>Overdue Collections</span>
-            <div className="w-7 h-7 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+            <div className="w-7 h-7 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
               <AlertCircle className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-2xl font-bold text-rose-600 dark:text-rose-400 font-mono tabular-nums tracking-tight">
+            <span className="text-xl sm:text-2xl font-bold text-rose-600 dark:text-rose-400 font-mono tabular-nums tracking-tight break-words">
               {formatINR(overdueAmount)}
             </span>
           </div>
@@ -164,15 +164,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         {/* Metric 4: Active Clients */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs min-w-0">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
             <span>Active Enterprise Clients</span>
-            <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+            <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
               <Users className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums tracking-tight">
+            <span className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums tracking-tight">
               {activeClientsCount}
             </span>
           </div>
@@ -183,7 +183,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </div>
 
       {/* Middle Grid: GST Outward Tax Snapshot & Quotations Pipeline */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-6">
         {/* GST Liability Widget */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5 space-y-4 shadow-xs">
           <div className="flex items-center justify-between">
@@ -212,22 +212,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </span>
             </div>
             <div className="h-px bg-slate-200 dark:bg-slate-700" />
-            <div className="grid grid-cols-3 gap-2 text-center pt-1">
-              <div>
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2 text-left min-[380px]:text-center pt-1">
+              <div className="flex justify-between min-[380px]:block">
                 <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">CGST (9%)</p>
-                <p className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5">
+                <p className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5 break-words">
                   {formatINR(totalCgst)}
                 </p>
               </div>
-              <div>
+              <div className="flex justify-between min-[380px]:block">
                 <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">SGST (9%)</p>
-                <p className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5">
+                <p className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5 break-words">
                   {formatINR(totalSgst)}
                 </p>
               </div>
-              <div>
+              <div className="flex justify-between min-[380px]:block">
                 <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">IGST (18%)</p>
-                <p className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5">
+                <p className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5 break-words">
                   {formatINR(totalIgst)}
                 </p>
               </div>
@@ -337,7 +337,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Recent Invoices Table (Generous padding, subtle borders, hover effects) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
-        <div className="p-4 px-5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
+        <div className="p-4 px-4 sm:px-5 border-b border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/50 dark:bg-slate-800/40">
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
               Recent Billing & Settlements
@@ -348,7 +348,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
           <button
             onClick={() => onNavigate('invoices')}
-            className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+            className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline self-start sm:self-auto whitespace-nowrap"
           >
             Manage All Invoices
           </button>
@@ -357,7 +357,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50/70 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+              <tr className="bg-slate-50/70 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400 whitespace-nowrap">
                 <th className="py-3 px-4">Invoice #</th>
                 <th className="py-3 px-4">Client</th>
                 <th className="py-3 px-4">Date / Due</th>

@@ -74,7 +74,7 @@ export const SearchableClientSelect: React.FC<SearchableClientSelectProps> = ({
 
   return (
     <div className="relative" ref={containerRef}>
-      <div className="flex items-center justify-between mb-1">
+      <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
         <label className="block font-medium text-slate-700 dark:text-slate-300 text-xs">
           {label} {required && <span className="text-rose-500">*</span>}
         </label>
@@ -101,7 +101,7 @@ export const SearchableClientSelect: React.FC<SearchableClientSelectProps> = ({
         >
           {selectedClient ? (
             <div className="min-w-0 pr-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <span className="font-semibold text-slate-900 dark:text-white truncate">
                   {selectedClient.companyName}
                 </span>
@@ -163,7 +163,7 @@ export const SearchableClientSelect: React.FC<SearchableClientSelectProps> = ({
           </div>
 
           {/* Quick Add Action Banner */}
-          <div className="p-2 border-b border-slate-100 dark:border-slate-800 bg-blue-50/50 dark:bg-blue-950/20 flex items-center justify-between">
+          <div className="p-2 border-b border-slate-100 dark:border-slate-800 bg-blue-50/50 dark:bg-blue-950/20 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-blue-700 dark:text-blue-300 font-medium">
               Client not found in directory?
             </span>

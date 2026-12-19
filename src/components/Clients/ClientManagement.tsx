@@ -242,7 +242,7 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
         </div>
 
         {/* Interactive Segmented Filter Control */}
-        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg w-full sm:w-auto">
+        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg w-full sm:w-auto overflow-x-auto scrollbar-none">
           {(['all', 'active', 'lead', 'inactive'] as const).map((st) => (
             <button
               key={st}
@@ -336,7 +336,7 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
               </div>
 
               {/* Bottom Card Actions */}
-              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                 <button
                   onClick={() => setSelectedClient(client)}
                   className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
@@ -381,8 +381,8 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
 
       {/* Client Detail Drawer / Modal */}
       {selectedClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-3xl w-full max-h-[92dvh] flex flex-col shadow-xl overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
@@ -402,7 +402,7 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 overflow-y-auto space-y-6">
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-6">
               {/* Quick Actions Bar */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -529,8 +529,8 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                 <h4 className="text-xs font-semibold text-slate-900 dark:text-white uppercase tracking-wider mb-2">
                   Invoice & Billing History
                 </h4>
-                <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-                  <table className="w-full text-left text-xs">
+                <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+                  <table className="w-full text-left text-xs whitespace-nowrap">
                     <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                       <tr>
                         <th className="py-2 px-3">Invoice #</th>
@@ -848,7 +848,7 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Contract Budget (₹)

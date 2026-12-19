@@ -3,23 +3,46 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { Sidebar, ActiveTab } from './components/Sidebar';
 import { Header } from './components/Header';
-import { Dashboard } from './components/Dashboard';
-import { ClientManagement } from './components/Clients/ClientManagement';
-import { InvoiceManagement } from './components/Invoices/InvoiceManagement';
-import { QuotationManagement } from './components/Quotations/QuotationManagement';
-import { GstCompliance } from './components/GstCompliance/GstCompliance';
-import { CompanyProfilePage } from './components/CompanyProfile/CompanyProfilePage';
-import { ArchitectureViewer } from './components/Architecture/ArchitectureViewer';
 import { AuthGate, AuthModal } from './components/Auth/AuthModal';
-import { PackageManagement } from './components/Packages/PackageManagement';
+
+const loadDashboard = () => import('./components/Dashboard').then((m) => ({ default: m.Dashboard }));
+const Dashboard = lazy(loadDashboard);
+const ClientManagement = lazy(() =>
+  import('./components/Clients/ClientManagement').then((m) => ({ default: m.ClientManagement }))
+);
+const InvoiceManagement = lazy(() =>
+  import('./components/Invoices/InvoiceManagement').then((m) => ({ default: m.InvoiceManagement }))
+);
+const QuotationManagement = lazy(() =>
+  import('./components/Quotations/QuotationManagement').then((m) => ({ default: m.QuotationManagement }))
+);
+const GstCompliance = lazy(() =>
+  import('./components/GstCompliance/GstCompliance').then((m) => ({ default: m.GstCompliance }))
+);
+const CompanyProfilePage = lazy(() =>
+  import('./components/CompanyProfile/CompanyProfilePage').then((m) => ({ default: m.CompanyProfilePage }))
+);
+const ArchitectureViewer = lazy(() =>
+  import('./components/Architecture/ArchitectureViewer').then((m) => ({ default: m.ArchitectureViewer }))
+);
+const PackageManagement = lazy(() =>
+  import('./components/Packages/PackageManagement').then((m) => ({ default: m.PackageManagement }))
+);
 
 import { CompanyProfile, Client, Invoice, Quotation, User, ServicePackage } from './types';
 import { StorageService } from './services/storage';
 import { downloadFile } from './services/gstExport';
 import { logoutSession, setUnauthorizedHandler } from './services/authClient';
+
+const TabLoadingFallback = () => (
+  <div className="w-full py-16 flex flex-col items-center justify-center gap-2.5 text-slate-400">
+    <div className="w-6 h-6 border-2 border-slate-300 dark:border-slate-700 border-t-blue-600 rounded-full animate-spin" />
+    <span className="text-xs font-medium">Loading view...</span>
+  </div>
+);
 
 const ALLOWED_TABS_BY_ROLE: Record<User['role'], ActiveTab[]> = {
   super_admin: [
@@ -70,6 +93,20 @@ export default function App() {
       setIsAuthModalOpen(false);
     });
     return () => setUnauthorizedHandler(null);
+  }, []);
+
+  // Prefetch Dashboard chunk silently on idle so post-login render is instant
+  useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (win.requestIdleCallback) {
+      const id = win.requestIdleCallback(() => void loadDashboard(), { timeout: 1500 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => void loadDashboard(), 200);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Redirect user away from tabs not permitted for their role
@@ -292,8 +329,14 @@ export default function App() {
   };
 
   // Pending count for sidebar badge
-  const pendingInvoicesCount = invoices.filter((i) => i.status === 'pending' || i.status === 'overdue').length;
-  const activeClientsCount = clients.filter((c) => c.status === 'active').length;
+  const pendingInvoicesCount = useMemo(
+    () => invoices.filter((i) => i.status === 'pending' || i.status === 'overdue').length,
+    [invoices]
+  );
+  const activeClientsCount = useMemo(
+    () => clients.filter((c) => c.status === 'active').length,
+    [clients]
+  );
 
   // Enforce login authorization gate when not authenticated
   if (!currentUser) {
@@ -312,7 +355,7 @@ export default function App() {
   const canAccess = (tab: ActiveTab) => allowedTabs.includes(tab);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased font-sans transition-colors">
+    <div className="flex h-dvh w-full overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased font-sans transition-colors">
       {/* Primary Sidebar */}
       <Sidebar
         activeTab={activeTab}
@@ -353,108 +396,112 @@ export default function App() {
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
         />
 
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-          <div className="max-w-7xl mx-auto">
-            {activeTab === 'dashboard' && (
-              <Dashboard
-                invoices={invoices}
-                clients={clients}
-                quotations={quotations}
-                company={company}
-                currentUser={currentUser}
-                onNavigate={(tab) => setActiveTab(tab)}
-                onNewInvoice={() => setActiveTab('invoices')}
-                onNewQuote={() => setActiveTab('quotations')}
-              />
-            )}
+        <main className="flex-1 overflow-y-auto p-3 sm:p-5 lg:p-8">
+          <div className="max-w-[1440px] mx-auto w-full min-w-0">
+            <Suspense fallback={<TabLoadingFallback />}>
+              {activeTab === 'dashboard' && (
+                <Dashboard
+                  invoices={invoices}
+                  clients={clients}
+                  quotations={quotations}
+                  company={company}
+                  currentUser={currentUser}
+                  onNavigate={(tab) => setActiveTab(tab)}
+                  onNewInvoice={() => setActiveTab('invoices')}
+                  onNewQuote={() => setActiveTab('quotations')}
+                />
+              )}
 
-            {activeTab === 'packages' && (
-              <PackageManagement
-                packages={packages}
-                onSavePackage={handleSavePackage}
-                onSavePackagesBatch={handleSavePackagesBatch}
-                onDeletePackage={handleDeletePackage}
-                onCreateQuoteFromPackage={handleCreateQuoteFromPackage}
-                onCreateInvoiceFromPackage={handleCreateInvoiceFromPackage}
-              />
-            )}
+              {activeTab === 'packages' && (
+                <PackageManagement
+                  packages={packages}
+                  onSavePackage={handleSavePackage}
+                  onSavePackagesBatch={handleSavePackagesBatch}
+                  onDeletePackage={handleDeletePackage}
+                  onCreateQuoteFromPackage={handleCreateQuoteFromPackage}
+                  onCreateInvoiceFromPackage={handleCreateInvoiceFromPackage}
+                />
+              )}
 
-            {activeTab === 'invoices' && canAccess('invoices') && (
-              <InvoiceManagement
-                invoices={invoices}
-                clients={clients}
-                company={company}
-                packages={packages}
-                onSaveInvoice={handleSaveInvoice}
-                onDeleteInvoice={handleDeleteInvoice}
-                onSaveClient={handleSaveClient}
-                initialCreateClient={prefillClientForInvoice}
-                onClearInitialClient={() => setPrefillClientForInvoice(null)}
-                initialCreatePackage={prefillPackageForInvoice}
-                onClearInitialPackage={() => setPrefillPackageForInvoice(null)}
-              />
-            )}
+              {activeTab === 'invoices' && canAccess('invoices') && (
+                <InvoiceManagement
+                  invoices={invoices}
+                  clients={clients}
+                  company={company}
+                  packages={packages}
+                  onSaveInvoice={handleSaveInvoice}
+                  onDeleteInvoice={handleDeleteInvoice}
+                  onSaveClient={handleSaveClient}
+                  initialCreateClient={prefillClientForInvoice}
+                  onClearInitialClient={() => setPrefillClientForInvoice(null)}
+                  initialCreatePackage={prefillPackageForInvoice}
+                  onClearInitialPackage={() => setPrefillPackageForInvoice(null)}
+                />
+              )}
 
-            {activeTab === 'quotations' && canAccess('quotations') && (
-              <QuotationManagement
-                quotations={quotations}
-                clients={clients}
-                company={company}
-                packages={packages}
-                onSaveQuotation={handleSaveQuotation}
-                onDeleteQuotation={handleDeleteQuotation}
-                onSaveClient={handleSaveClient}
-                onConvertQuoteToInvoice={handleConvertQuoteToInvoice}
-                initialCreateClient={prefillClientForQuote}
-                onClearInitialClient={() => setPrefillClientForQuote(null)}
-                initialCreatePackage={prefillPackageForQuote}
-                onClearInitialPackage={() => setPrefillPackageForQuote(null)}
-              />
-            )}
+              {activeTab === 'quotations' && canAccess('quotations') && (
+                <QuotationManagement
+                  quotations={quotations}
+                  clients={clients}
+                  company={company}
+                  packages={packages}
+                  onSaveQuotation={handleSaveQuotation}
+                  onDeleteQuotation={handleDeleteQuotation}
+                  onSaveClient={handleSaveClient}
+                  onConvertQuoteToInvoice={handleConvertQuoteToInvoice}
+                  initialCreateClient={prefillClientForQuote}
+                  onClearInitialClient={() => setPrefillClientForQuote(null)}
+                  initialCreatePackage={prefillPackageForQuote}
+                  onClearInitialPackage={() => setPrefillPackageForQuote(null)}
+                />
+              )}
 
-            {activeTab === 'clients' && canAccess('clients') && (
-              <ClientManagement
-                clients={clients}
-                invoices={invoices}
-                quotations={quotations}
-                onSaveClient={handleSaveClient}
-                onDeleteClient={handleDeleteClient}
-                onCreateInvoiceForClient={handleCreateInvoiceForClient}
-                onCreateQuoteForClient={handleCreateQuoteForClient}
-              />
-            )}
+              {activeTab === 'clients' && canAccess('clients') && (
+                <ClientManagement
+                  clients={clients}
+                  invoices={invoices}
+                  quotations={quotations}
+                  onSaveClient={handleSaveClient}
+                  onDeleteClient={handleDeleteClient}
+                  onCreateInvoiceForClient={handleCreateInvoiceForClient}
+                  onCreateQuoteForClient={handleCreateQuoteForClient}
+                />
+              )}
 
-            {activeTab === 'gst' && canAccess('gst') && (
-              <GstCompliance
-                invoices={invoices}
-                company={company}
-              />
-            )}
+              {activeTab === 'gst' && canAccess('gst') && (
+                <GstCompliance
+                  invoices={invoices}
+                  company={company}
+                />
+              )}
 
-            {activeTab === 'company' && canAccess('company') && (
-              <CompanyProfilePage
-                company={company}
-                onSaveProfile={handleSaveCompany}
-                onExportBackup={handleExportBackup}
-                onImportBackup={handleImportBackup}
-                onResetDemoData={handleResetDemoData}
-              />
-            )}
+              {activeTab === 'company' && canAccess('company') && (
+                <CompanyProfilePage
+                  company={company}
+                  onSaveProfile={handleSaveCompany}
+                  onExportBackup={handleExportBackup}
+                  onImportBackup={handleImportBackup}
+                  onResetDemoData={handleResetDemoData}
+                />
+              )}
 
-            {activeTab === 'architecture' && canAccess('architecture') && (
-              <ArchitectureViewer />
-            )}
+              {activeTab === 'architecture' && canAccess('architecture') && (
+                <ArchitectureViewer />
+              )}
+            </Suspense>
           </div>
         </main>
       </div>
 
       {/* Account & Team Authorization Modal */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        currentUser={currentUser}
-        onSignOut={() => void handleSignOut()}
-      />
+      {isAuthModalOpen && (
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          currentUser={currentUser}
+          onSignOut={() => void handleSignOut()}
+        />
+      )}
     </div>
   );
 }

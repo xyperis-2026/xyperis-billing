@@ -29,7 +29,6 @@ import {
   formatINR,
 } from '../../services/gstCalculator';
 import { downloadInvoicePdf, generateUpiString, getCompanyAuthorities } from '../../services/pdfGenerator';
-import QRCode from 'qrcode';
 import { SearchableClientSelect } from '../Clients/SearchableClientSelect';
 
 interface InvoiceManagementProps {
@@ -150,6 +149,7 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
           currentTotals.grandTotal,
           formData.invoiceNumber || 'INV-001'
         );
+        const QRCode = (await import('qrcode')).default;
         const data = await QRCode.toDataURL(upi, { margin: 1, width: 100 });
         setLivePreviewQr(data);
       } catch (err) {
@@ -361,6 +361,7 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
         inv.grandTotal,
         inv.invoiceNumber
       );
+      const QRCode = (await import('qrcode')).default;
       const qrData = await QRCode.toDataURL(upiUri, { margin: 1, width: 140 });
       setFullPreviewQr(qrData);
     } catch (err) {
@@ -465,10 +466,10 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           {/* Tax Mode Segmented Control */}
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg">
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg max-w-full overflow-x-auto scrollbar-none">
             <button
               onClick={() => setIsGstFilter('all')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 isGstFilter === 'all'
                   ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -478,7 +479,7 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
             </button>
             <button
               onClick={() => setIsGstFilter('gst')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 isGstFilter === 'gst'
                   ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -488,7 +489,7 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
             </button>
             <button
               onClick={() => setIsGstFilter('non-gst')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 isGstFilter === 'non-gst'
                   ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -499,12 +500,12 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
           </div>
 
           {/* Status Tabs */}
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg">
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg max-w-full overflow-x-auto scrollbar-none">
             {(['all', 'paid', 'pending', 'overdue'] as const).map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md capitalize transition-colors ${
+                className={`px-2.5 py-1 text-xs font-medium rounded-md capitalize transition-colors whitespace-nowrap ${
                   statusFilter === st
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -1093,18 +1094,18 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                 >
                   <div className="bg-white text-slate-900 w-full max-w-[560px] p-4 sm:p-6 rounded-lg shadow-sm border border-slate-200/80 space-y-4 text-[11px] select-text">
                     {/* Header */}
-                    <div className="flex justify-between items-start border-b border-slate-200 pb-3">
-                      <div>
-                        <h4 className="text-sm font-bold text-slate-900 tracking-tight">
+                    <div className="flex flex-col min-[420px]:flex-row justify-between items-start gap-2 border-b border-slate-200 pb-3">
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-bold text-slate-900 tracking-tight break-words">
                           {company.name}
                         </h4>
                         <p className="text-[10px] text-slate-500">{company.addressLine1}, {company.city}</p>
-                        <p className="text-[10px] text-slate-600 font-mono">
+                        <p className="text-[10px] text-slate-600 font-mono break-all">
                           GSTIN: {company.gstin} · State: {company.stateCode}
                         </p>
                       </div>
 
-                      <div className="text-right">
+                      <div className="min-[420px]:text-right shrink-0">
                         <span className="inline-block px-2 py-0.5 bg-slate-900 text-white text-[9px] font-bold rounded">
                           {formData.isGstInvoice ? 'TAX INVOICE' : 'COMMERCIAL INVOICE'}
                         </span>
@@ -1116,16 +1117,16 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                     </div>
 
                     {/* Billed To Details */}
-                    <div className="bg-slate-50 p-2.5 rounded border border-slate-100 grid grid-cols-2 gap-2 text-[10px]">
-                      <div>
+                    <div className="bg-slate-50 p-2.5 rounded border border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[10px]">
+                      <div className="min-w-0">
                         <span className="font-bold text-slate-700 uppercase tracking-wider text-[9px]">
                           Billed To
                         </span>
-                        <p className="font-semibold text-slate-900 mt-0.5">{formData.clientName || 'Client Name'}</p>
+                        <p className="font-semibold text-slate-900 mt-0.5 break-words">{formData.clientName || 'Client Name'}</p>
                         <p className="text-slate-600 truncate">{formData.clientAddress || 'Address'}</p>
-                        <p className="text-slate-600 font-mono">GSTIN: {formData.clientGstin || 'Unregistered'}</p>
+                        <p className="text-slate-600 font-mono break-all">GSTIN: {formData.clientGstin || 'Unregistered'}</p>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="font-bold text-slate-700 uppercase tracking-wider text-[9px]">
                           Tax Attributes
                         </span>
@@ -1136,32 +1137,34 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                     </div>
 
                     {/* Items table */}
-                    <table className="w-full text-left text-[10px] border border-slate-200">
-                      <thead className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
-                        <tr>
-                          <th className="p-1.5 w-6">#</th>
-                          <th className="p-1.5">Description</th>
-                          <th className="p-1.5 w-12">SAC</th>
-                          <th className="p-1.5 w-10 text-right">Qty</th>
-                          <th className="p-1.5 w-14 text-right">Price</th>
-                          {formData.isGstInvoice && <th className="p-1.5 w-10 text-right">Tax%</th>}
-                          <th className="p-1.5 w-16 text-right">Total</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {currentTotals.calculatedItems.map((it, idx) => (
-                          <tr key={it.id}>
-                            <td className="p-1.5 font-mono text-slate-400">{idx + 1}</td>
-                            <td className="p-1.5 font-medium text-slate-800">{it.description || 'Service deliverable'}</td>
-                            <td className="p-1.5 font-mono text-slate-500">{it.hsnSac || '998314'}</td>
-                            <td className="p-1.5 font-mono text-right">{it.quantity}</td>
-                            <td className="p-1.5 font-mono text-right">{formatINR(it.unitPrice)}</td>
-                            {formData.isGstInvoice && <td className="p-1.5 font-mono text-right">{it.taxRate}%</td>}
-                            <td className="p-1.5 font-mono font-medium text-right">{formatINR(it.totalAmount)}</td>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-[10px] border border-slate-200 min-w-[420px]">
+                        <thead className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                          <tr>
+                            <th className="p-1.5 w-6">#</th>
+                            <th className="p-1.5">Description</th>
+                            <th className="p-1.5 w-12">SAC</th>
+                            <th className="p-1.5 w-10 text-right">Qty</th>
+                            <th className="p-1.5 w-14 text-right">Price</th>
+                            {formData.isGstInvoice && <th className="p-1.5 w-10 text-right">Tax%</th>}
+                            <th className="p-1.5 w-16 text-right">Total</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {currentTotals.calculatedItems.map((it, idx) => (
+                            <tr key={it.id}>
+                              <td className="p-1.5 font-mono text-slate-400">{idx + 1}</td>
+                              <td className="p-1.5 font-medium text-slate-800">{it.description || 'Service deliverable'}</td>
+                              <td className="p-1.5 font-mono text-slate-500">{it.hsnSac || '998314'}</td>
+                              <td className="p-1.5 font-mono text-right">{it.quantity}</td>
+                              <td className="p-1.5 font-mono text-right whitespace-nowrap">{formatINR(it.unitPrice)}</td>
+                              {formData.isGstInvoice && <td className="p-1.5 font-mono text-right">{it.taxRate}%</td>}
+                              <td className="p-1.5 font-mono font-medium text-right whitespace-nowrap">{formatINR(it.totalAmount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
 
                     {/* HSN Summary (if GST) */}
                     {formData.isGstInvoice && (
@@ -1169,7 +1172,7 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                         <span className="font-bold text-slate-700 block mb-1">
                           SAC Tax Liability Breakdown
                         </span>
-                        <div className="flex justify-between text-slate-600 font-mono">
+                        <div className="flex flex-col min-[420px]:flex-row justify-between gap-1 text-slate-600 font-mono">
                           <span>Taxable Value: {formatINR(currentTotals.taxableAmount)}</span>
                           {currentTotals.supplyType === 'intra-state' ? (
                             <span>CGST: {formatINR(currentTotals.cgstTotal)} | SGST: {formatINR(currentTotals.sgstTotal)}</span>
@@ -1181,12 +1184,12 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                     )}
 
                     {/* Financial Grand Total */}
-                    <div className="flex justify-between items-start pt-1">
+                    <div className="flex flex-col min-[420px]:flex-row justify-between items-stretch min-[420px]:items-start gap-3 pt-1">
                       <div className="max-w-[280px]">
                         <span className="text-[9px] font-bold text-slate-600 uppercase">Amount in Words:</span>
                         <p className="text-[10px] text-slate-600 font-mono leading-tight">{currentTotals.amountInWords}</p>
                       </div>
-                      <div className="w-44 space-y-1 text-right font-mono text-[10px]">
+                      <div className="w-full min-[420px]:w-44 space-y-1 text-right font-mono text-[10px] shrink-0">
                         <div className="flex justify-between text-slate-600">
                           <span>Taxable:</span>
                           <span>{formatINR(currentTotals.taxableAmount)}</span>
@@ -1205,9 +1208,8 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                     </div>
 
                     {/* UPI QR & Bank block */}
-                    {/* UPI QR & Bank block */}
                     <div className="border border-slate-200 rounded p-2.5 flex items-center justify-between gap-3 bg-slate-50">
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex flex-col min-[380px]:flex-row items-start min-[380px]:items-center gap-2.5 min-w-0">
                         {livePreviewQr ? (
                           <img
                             src={livePreviewQr}
@@ -1215,15 +1217,15 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                             className="w-12 h-12 border border-slate-200 rounded bg-white p-0.5 shrink-0"
                           />
                         ) : (
-                          <div className="w-12 h-12 bg-slate-200 flex items-center justify-center rounded">
+                          <div className="w-12 h-12 bg-slate-200 flex items-center justify-center rounded shrink-0">
                             <QrCode className="w-5 h-5 text-slate-400" />
                           </div>
                         )}
-                        <div className="text-[9px]">
+                        <div className="text-[9px] min-w-0 break-words">
                           <p className="font-bold text-slate-800">Scan & Pay via UPI</p>
                           <p className="text-slate-600 font-mono">Bank: {company.bankName || 'HDFC Bank Ltd.'}</p>
-                          <p className="text-slate-600 font-mono">A/C: {company.bankAccountNo || '50200048192841'} · IFSC: {company.bankIfsc || 'HDFC0001234'}</p>
-                          <p className="text-slate-700 font-mono font-medium">VPA: {company.upiId || 'xyperis.tech@hdfcbank'}</p>
+                          <p className="text-slate-600 font-mono break-all">A/C: {company.bankAccountNo || '50200048192841'} · IFSC: {company.bankIfsc || 'HDFC0001234'}</p>
+                          <p className="text-slate-700 font-mono font-medium break-all">VPA: {company.upiId || 'xyperis.tech@hdfcbank'}</p>
                         </div>
                       </div>
                     </div>
@@ -1233,9 +1235,15 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                       {/* 1. Client Signature */}
                       <div className="p-2.5 bg-slate-50 border-b border-slate-200 text-[9px]">
                         <p className="font-bold text-slate-900 uppercase tracking-wide">Client Signature & Acknowledgement</p>
-                        <div className="flex flex-wrap items-end justify-between gap-2 mt-3 text-slate-600 font-mono">
-                          <span>Client Signature: _______________________</span>
-                          <span>Date: _____________</span>
+                        <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mt-3 text-slate-600 font-mono">
+                          <div className="flex items-end gap-1.5 flex-1 min-w-[140px]">
+                            <span className="shrink-0">Client Signature:</span>
+                            <span className="flex-1 border-b border-slate-400 mb-0.5" />
+                          </div>
+                          <div className="flex items-end gap-1.5 min-w-[100px]">
+                            <span className="shrink-0">Date:</span>
+                            <span className="w-20 border-b border-slate-400 mb-0.5" />
+                          </div>
                         </div>
                       </div>
 
@@ -1249,23 +1257,23 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                       </div>
 
                       {/* 3. Founders & Authorized Signatories (Same Div, 2 Columns) */}
-                      <div className="p-2.5 grid grid-cols-2 gap-4 items-start">
+                      <div className="p-2.5 grid grid-cols-2 gap-3 sm:gap-4 items-start">
                         {getCompanyAuthorities(company).map((auth, idx) => {
                           const isRight = idx % 2 === 1;
                           return (
                             <div
                               key={auth.id}
-                              className={`${isRight ? 'text-right' : 'text-left'} space-y-0.5 ${idx >= 2 ? 'pt-2 border-t border-slate-100' : ''}`}
+                              className={`min-w-0 ${isRight ? 'text-right' : 'text-left'} space-y-0.5 ${idx >= 2 ? 'pt-2 border-t border-slate-100' : ''}`}
                             >
-                              <p className="font-bold text-[9px] text-slate-900">For {company.name || 'Xyperis Pvt. Ltd.'}</p>
+                              <p className="font-bold text-[9px] text-slate-900 break-words">For {company.name || 'Xyperis Pvt. Ltd.'}</p>
                               <div className={`h-6 flex items-end ${isRight ? 'justify-end' : ''}`}>
-                                <div className="w-28 border-b border-slate-300 border-dashed" />
+                                <div className="w-full max-w-[112px] border-b border-slate-300 border-dashed" />
                               </div>
-                              <p className="font-bold text-[9px] text-slate-900">
+                              <p className="font-bold text-[9px] text-slate-900 break-words">
                                 {auth.name}{auth.position ? ` (${auth.position})` : ''}
                               </p>
                               {auth.din && (
-                                <p className="text-[7.5px] font-mono text-slate-600">DIN: {auth.din}</p>
+                                <p className="text-[7.5px] font-mono text-slate-600 break-all">DIN: {auth.din}</p>
                               )}
                               <p className="text-[8px] text-slate-500">Authorized Signatory</p>
                             </div>
@@ -1287,29 +1295,31 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
 
       {/* FULL PRINT & MODAL PREVIEW */}
       {previewInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/70 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-4xl w-full max-h-[95vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="p-3.5 px-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/80">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-blue-600" />
-                <span className="text-xs font-bold text-slate-900 dark:text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-slate-950/70 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-4xl w-full max-h-[95dvh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-3 sm:p-3.5 px-3.5 sm:px-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/80">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
                   {previewInvoice.invoiceNumber} · Print & PDF Preview
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   onClick={() => downloadInvoicePdf(previewInvoice, company)}
-                  className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg flex items-center gap-1.5 transition-colors shadow-xs"
+                  className="px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg flex items-center gap-1.5 transition-colors shadow-xs whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Download PDF</span>
+                  <span className="hidden sm:inline">Download PDF</span>
+                  <span className="sm:hidden">PDF</span>
                 </button>
                 <button
                   onClick={() => window.print()}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg flex items-center gap-1.5 hover:bg-slate-50"
+                  className="px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg flex items-center gap-1.5 hover:bg-slate-50"
+                  title="Print"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Print</span>
+                  <span className="hidden sm:inline">Print</span>
                 </button>
                 <button
                   onClick={() => setPreviewInvoice(null)}
@@ -1320,23 +1330,23 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
               </div>
             </div>
 
-            <div className="p-6 overflow-y-auto bg-slate-100 dark:bg-slate-950 flex justify-center">
-              <div className="bg-white text-slate-900 w-full max-w-3xl p-8 rounded-xl shadow-xs border border-slate-200 space-y-6 print-page">
+            <div className="p-3 sm:p-6 overflow-y-auto bg-slate-100 dark:bg-slate-950 flex justify-center">
+              <div className="bg-white text-slate-900 w-full max-w-3xl p-4 sm:p-8 rounded-xl shadow-xs border border-slate-200 space-y-5 sm:space-y-6 print-page">
                 {/* Header */}
-                <div className="flex justify-between items-start border-b border-slate-200 pb-5">
-                  <div>
-                    <h2 className="text-xl font-bold tracking-tight text-slate-900">
+                <div className="flex flex-col sm:flex-row justify-between items-start gap-3 border-b border-slate-200 pb-4 sm:pb-5">
+                  <div className="min-w-0">
+                    <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 break-words">
                       {company.name}
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">{company.tagline}</p>
                     <p className="text-xs text-slate-600 mt-1">
                       {company.addressLine1}, {company.city}, {company.state} - {company.pincode}
                     </p>
-                    <p className="text-xs text-slate-600 font-mono mt-0.5">
+                    <p className="text-xs text-slate-600 font-mono mt-0.5 break-all">
                       GSTIN: {company.gstin} | PAN: {company.pan}
                     </p>
                   </div>
-                  <div className="text-right">
+                  <div className="sm:text-right shrink-0">
                     <span className="text-xs font-mono font-bold px-2.5 py-1 bg-slate-900 text-white rounded">
                       {previewInvoice.isGstInvoice ? 'TAX INVOICE' : 'COMMERCIAL INVOICE'}
                     </span>
@@ -1349,7 +1359,7 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                 </div>
 
                 {/* Recipient */}
-                <div className="grid grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-lg border border-slate-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-xs bg-slate-50 p-3.5 sm:p-4 rounded-lg border border-slate-200">
                   <div>
                     <span className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">
                       Billed To (Recipient)
@@ -1380,52 +1390,54 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                 </div>
 
                 {/* Items */}
-                <table className="w-full text-left text-xs border border-slate-200">
-                  <thead className="bg-slate-100 font-semibold text-slate-700 border-b border-slate-200">
-                    <tr>
-                      <th className="p-2 w-8">#</th>
-                      <th className="p-2">Description</th>
-                      <th className="p-2 w-16">SAC</th>
-                      <th className="p-2 w-14 text-right">Qty</th>
-                      <th className="p-2 w-20 text-right">Rate</th>
-                      {previewInvoice.isGstInvoice && <th className="p-2 w-16 text-right">Tax %</th>}
-                      <th className="p-2 w-24 text-right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {previewInvoice.items.map((it, idx) => {
-                      const calc = calculateLineItem(
-                        it,
-                        previewInvoice.isGstInvoice,
-                        company.stateCode,
-                        previewInvoice.clientStateCode
-                      );
-                      return (
-                        <tr key={it.id}>
-                          <td className="p-2 font-mono text-slate-400">{idx + 1}</td>
-                          <td className="p-2 text-slate-800">{it.description}</td>
-                          <td className="p-2 font-mono text-slate-500">{it.hsnSac || '-'}</td>
-                          <td className="p-2 font-mono text-right">
-                            {it.quantity} {it.unit}
-                          </td>
-                          <td className="p-2 font-mono text-right">{formatINR(it.unitPrice)}</td>
-                          {previewInvoice.isGstInvoice && (
-                            <td className="p-2 font-mono text-right">{it.taxRate}%</td>
-                          )}
-                          <td className="p-2 font-mono font-medium text-right">{formatINR(calc.totalAmount)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border border-slate-200 min-w-[520px]">
+                    <thead className="bg-slate-100 font-semibold text-slate-700 border-b border-slate-200">
+                      <tr>
+                        <th className="p-2 w-8">#</th>
+                        <th className="p-2">Description</th>
+                        <th className="p-2 w-16">SAC</th>
+                        <th className="p-2 w-14 text-right">Qty</th>
+                        <th className="p-2 w-20 text-right">Rate</th>
+                        {previewInvoice.isGstInvoice && <th className="p-2 w-16 text-right">Tax %</th>}
+                        <th className="p-2 w-24 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {previewInvoice.items.map((it, idx) => {
+                        const calc = calculateLineItem(
+                          it,
+                          previewInvoice.isGstInvoice,
+                          company.stateCode,
+                          previewInvoice.clientStateCode
+                        );
+                        return (
+                          <tr key={it.id}>
+                            <td className="p-2 font-mono text-slate-400">{idx + 1}</td>
+                            <td className="p-2 text-slate-800">{it.description}</td>
+                            <td className="p-2 font-mono text-slate-500">{it.hsnSac || '-'}</td>
+                            <td className="p-2 font-mono text-right whitespace-nowrap">
+                              {it.quantity} {it.unit}
+                            </td>
+                            <td className="p-2 font-mono text-right whitespace-nowrap">{formatINR(it.unitPrice)}</td>
+                            {previewInvoice.isGstInvoice && (
+                              <td className="p-2 font-mono text-right">{it.taxRate}%</td>
+                            )}
+                            <td className="p-2 font-mono font-medium text-right whitespace-nowrap">{formatINR(calc.totalAmount)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
 
                 {/* Structured Tax Breakdown */}
                 {previewInvoice.isGstInvoice && (
-                  <div className="border border-slate-200 rounded p-3 bg-slate-50 text-[11px]">
+                  <div className="border border-slate-200 rounded p-3 bg-slate-50 text-[11px] overflow-x-auto">
                     <span className="font-bold text-slate-700 block mb-1">
                       HSN / SAC Tax Liability Summary
                     </span>
-                    <table className="w-full text-left">
+                    <table className="w-full text-left min-w-[380px]">
                       <thead>
                         <tr className="text-slate-500 border-b border-slate-200">
                           <th className="py-1">SAC Code</th>
@@ -1468,12 +1480,12 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                 )}
 
                 {/* Totals */}
-                <div className="flex justify-between items-start text-xs pt-2">
+                <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-start gap-4 text-xs pt-2">
                   <div className="max-w-xs space-y-1">
                     <p className="font-bold text-slate-700">Amount in Words:</p>
                     <p className="text-slate-600 font-mono text-[11px]">{previewInvoice.amountInWords}</p>
                   </div>
-                  <div className="w-64 space-y-1.5 text-right font-mono text-xs">
+                  <div className="w-full sm:w-64 space-y-1.5 text-right font-mono text-xs shrink-0">
                     <div className="flex justify-between">
                       <span className="text-slate-500">Taxable Value:</span>
                       <span>{formatINR(previewInvoice.taxableAmount)}</span>
@@ -1493,7 +1505,7 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
 
                 {/* Bank Details & QR */}
                 <div className="border border-slate-200 rounded-lg p-3.5 bg-slate-50 text-xs">
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-col min-[420px]:flex-row items-start min-[420px]:items-center gap-3 sm:gap-4">
                     {fullPreviewQr ? (
                       <img
                         src={fullPreviewQr}
@@ -1505,11 +1517,11 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                         <QrCode className="w-6 h-6 text-slate-400" />
                       </div>
                     )}
-                    <div>
+                    <div className="min-w-0 break-words">
                       <p className="font-bold text-slate-900">Scan & Pay via UPI / Bank Wire</p>
                       <p className="text-slate-600 mt-0.5">Bank: {company.bankName || 'HDFC Bank Ltd.'} · {company.bankBranch || 'Koramangala, Bengaluru'}</p>
-                      <p className="text-slate-600 font-mono">A/C: {company.bankAccountNo || '50200048192841'} · IFSC: {company.bankIfsc || 'HDFC0001234'}</p>
-                      <p className="text-slate-700 font-mono font-medium">UPI VPA: {company.upiId || 'xyperis.tech@hdfcbank'}</p>
+                      <p className="text-slate-600 font-mono break-all">A/C: {company.bankAccountNo || '50200048192841'} · IFSC: {company.bankIfsc || 'HDFC0001234'}</p>
+                      <p className="text-slate-700 font-mono font-medium break-all">UPI VPA: {company.upiId || 'xyperis.tech@hdfcbank'}</p>
                     </div>
                   </div>
                 </div>
@@ -1519,9 +1531,15 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                   {/* 1. Client Signature */}
                   <div className="p-3.5 bg-slate-50 border-b border-slate-200 text-xs">
                     <p className="font-bold text-slate-900 uppercase tracking-wide">Client Signature & Acknowledgement</p>
-                    <div className="flex flex-wrap items-end justify-between gap-3 mt-4 text-slate-600 font-mono text-[11px]">
-                      <span>Client Signature: _______________________________</span>
-                      <span>Date: _________________</span>
+                    <div className="flex flex-wrap items-end gap-x-6 gap-y-2 mt-4 text-slate-600 font-mono text-[11px]">
+                      <div className="flex items-end gap-2 flex-1 min-w-[170px]">
+                        <span className="shrink-0">Client Signature:</span>
+                        <span className="flex-1 border-b border-slate-400 mb-0.5" />
+                      </div>
+                      <div className="flex items-end gap-2 min-w-[120px]">
+                        <span className="shrink-0">Date:</span>
+                        <span className="w-24 border-b border-slate-400 mb-0.5" />
+                      </div>
                     </div>
                   </div>
 
@@ -1535,23 +1553,23 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                   </div>
 
                   {/* 3. Founders & Authorized Signatories (Same Div, 2 Columns) */}
-                  <div className="p-4 grid grid-cols-2 gap-6 items-start">
+                  <div className="p-3 sm:p-4 grid grid-cols-2 gap-3 sm:gap-6 items-start">
                     {getCompanyAuthorities(company).map((auth, idx) => {
                       const isRight = idx % 2 === 1;
                       return (
                         <div
                           key={auth.id}
-                          className={`${isRight ? 'text-right' : 'text-left'} space-y-1 ${idx >= 2 ? 'pt-3 border-t border-slate-100' : ''}`}
+                          className={`min-w-0 ${isRight ? 'text-right' : 'text-left'} space-y-1 ${idx >= 2 ? 'pt-3 border-t border-slate-100' : ''}`}
                         >
-                          <p className="font-bold text-xs text-slate-900">For {company.name || 'Xyperis Pvt. Ltd.'}</p>
+                          <p className="font-bold text-[11px] sm:text-xs text-slate-900 break-words">For {company.name || 'Xyperis Pvt. Ltd.'}</p>
                           <div className={`h-9 flex items-end ${isRight ? 'justify-end' : ''}`}>
                             <div className="w-44 max-w-full border-b border-slate-400 border-dashed" />
                           </div>
-                          <p className="font-bold text-xs text-slate-900">
+                          <p className="font-bold text-[11px] sm:text-xs text-slate-900 break-words">
                             {auth.name}{auth.position ? ` (${auth.position})` : ''}
                           </p>
                           {auth.din && (
-                            <p className="text-[10px] font-mono text-slate-600">DIN: {auth.din}</p>
+                            <p className="text-[10px] font-mono text-slate-600 break-all">DIN: {auth.din}</p>
                           )}
                           <p className="text-[10px] text-slate-500">Authorized Signatory</p>
                         </div>
@@ -1571,8 +1589,8 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
 
       {/* RECORD PAYMENT MODAL */}
       {paymentModalInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[92dvh] overflow-y-auto shadow-2xl">
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -1619,7 +1637,7 @@ export const InvoiceManagement: React.FC<InvoiceManagementProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Payment Date

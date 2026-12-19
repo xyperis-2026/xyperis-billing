@@ -21,7 +21,6 @@ import {
 import { CompanyProfile, CompanyAuthority } from '../../types';
 import { INDIAN_STATES } from '../../data/indianStates';
 import { generateUpiString } from '../../services/pdfGenerator';
-import QRCode from 'qrcode';
 
 interface CompanyProfilePageProps {
   company: CompanyProfile;
@@ -71,6 +70,7 @@ export const CompanyProfilePage: React.FC<CompanyProfilePageProps> = ({
           1000,
           'DEMO-TEST'
         );
+        const QRCode = (await import('qrcode')).default;
         const data = await QRCode.toDataURL(upi, { margin: 1, width: 140 });
         setLiveQr(data);
       } catch (e) {

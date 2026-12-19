@@ -20,7 +20,6 @@ import {
   downloadFile,
 } from '../../services/gstExport';
 import { calculateLineItem, generateHsnSummary, formatINR } from '../../services/gstCalculator';
-import { jsPDF } from 'jspdf';
 
 interface GstComplianceProps {
   invoices: Invoice[];
@@ -128,7 +127,8 @@ export const GstCompliance: React.FC<GstComplianceProps> = ({ invoices, company 
     downloadFile(csvStr, filename, 'text/csv');
   };
 
-  const handleDownloadSummaryPdf = () => {
+  const handleDownloadSummaryPdf = async () => {
+    const { jsPDF } = await import('jspdf');
     const doc = new jsPDF();
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
@@ -180,7 +180,7 @@ export const GstCompliance: React.FC<GstComplianceProps> = ({ invoices, company 
         </div>
 
         {/* Period Selector */}
-        <div className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-1.5 shadow-xs">
+        <div className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-1.5 shadow-xs self-start sm:self-auto">
           <Calendar className="w-4 h-4 text-slate-400 ml-1.5" />
           <select
             value={selectedMonth}
@@ -256,36 +256,36 @@ export const GstCompliance: React.FC<GstComplianceProps> = ({ invoices, company 
       </div>
 
       {/* Tax Liability Glance KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 min-w-0">
           <span className="text-xs text-slate-500 dark:text-slate-400">Total Taxable Turnover</span>
-          <p className="text-xl font-bold font-mono text-slate-900 dark:text-white mt-1 tabular-nums">
+          <p className="text-lg sm:text-xl font-bold font-mono text-slate-900 dark:text-white mt-1 tabular-nums break-words">
             {formatINR(totalTaxable)}
           </p>
           <p className="text-[11px] text-slate-400 mt-1">Excludes non-GST & pure reimbursements</p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 min-w-0">
           <span className="text-xs text-slate-500 dark:text-slate-400">Integrated GST (IGST)</span>
-          <p className="text-xl font-bold font-mono text-blue-600 dark:text-blue-400 mt-1 tabular-nums">
+          <p className="text-lg sm:text-xl font-bold font-mono text-blue-600 dark:text-blue-400 mt-1 tabular-nums break-words">
             {formatINR(totalIgst)}
           </p>
           <p className="text-[11px] text-slate-400 mt-1">Inter-state outward supplies</p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 min-w-0">
           <span className="text-xs text-slate-500 dark:text-slate-400">CGST + SGST (Intra-State)</span>
-          <p className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
+          <p className="text-lg sm:text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums break-words">
             {formatINR(totalCgst + totalSgst)}
           </p>
-          <p className="text-[11px] text-slate-400 mt-1">
+          <p className="text-[11px] text-slate-400 mt-1 break-words">
             CGST: {formatINR(totalCgst)} · SGST: {formatINR(totalSgst)}
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 min-w-0">
           <span className="text-xs text-slate-500 dark:text-slate-400">Net Tax Liability</span>
-          <p className="text-xl font-bold font-mono text-slate-900 dark:text-white mt-1 tabular-nums">
+          <p className="text-lg sm:text-xl font-bold font-mono text-slate-900 dark:text-white mt-1 tabular-nums break-words">
             {formatINR(totalIgst + totalCgst + totalSgst)}
           </p>
           <p className="text-[11px] text-slate-400 mt-1">Total output GST payable before ITC offset</p>
@@ -331,7 +331,7 @@ export const GstCompliance: React.FC<GstComplianceProps> = ({ invoices, company 
         <div className="space-y-6">
           {/* Section 4A: B2B Invoices */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Table 4A, 4B: Taxable Supplies to Registered Persons (B2B)
@@ -395,7 +395,7 @@ export const GstCompliance: React.FC<GstComplianceProps> = ({ invoices, company 
 
           {/* Section 7: B2C Invoices */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Table 7: Taxable Supplies to Unregistered Persons (B2C)
@@ -467,7 +467,8 @@ export const GstCompliance: React.FC<GstComplianceProps> = ({ invoices, company 
             <div className="p-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 font-semibold text-xs text-slate-900 dark:text-white">
               3.1 Details of Outward Supplies and inward supplies liable to reverse charge
             </div>
-            <table className="w-full text-left text-xs border-collapse">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[640px]">
               <thead>
                 <tr className="bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                   <th className="py-2 px-3">Nature of Supplies</th>
@@ -525,9 +526,10 @@ export const GstCompliance: React.FC<GstComplianceProps> = ({ invoices, company 
                 </tr>
               </tbody>
             </table>
+            </div>
           </div>
 
-          <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-4 rounded-lg flex items-center justify-between text-xs">
+          <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 p-4 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div>
               <p className="font-semibold text-slate-900 dark:text-white">Due Date for GSTR-3B</p>
               <p className="text-slate-500">20th of subsequent calendar month</p>

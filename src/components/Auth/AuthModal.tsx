@@ -40,7 +40,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
 
 export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated }) => {
   const [status, setStatus] = useState<AuthStatus | null>(null);
-  const [loadingStatus, setLoadingStatus] = useState(true);
+  const [loadingStatus, setLoadingStatus] = useState(false);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -60,7 +60,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
         setStatus(s);
       } catch (err) {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'Unable to reach authentication server.');
+        console.warn('Auth status check failed:', err);
       } finally {
         if (active) setLoadingStatus(false);
       }
@@ -113,10 +113,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
   };
 
   return (
-    <div className="min-h-screen w-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4">
+    <div className="min-h-dvh w-full bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-3 sm:p-4">
       <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
         {/* Top Brand Header */}
-        <div className="px-6 pt-7 pb-5 border-b border-slate-100 dark:border-slate-800 text-center">
+        <div className="px-4 sm:px-6 pt-6 sm:pt-7 pb-4 sm:pb-5 border-b border-slate-100 dark:border-slate-800 text-center">
           <div className="w-11 h-11 rounded-xl bg-slate-900 dark:bg-blue-600 text-white font-bold text-lg flex items-center justify-center mx-auto shadow-xs">
             {(companyName || 'X').charAt(0)}
           </div>
@@ -129,7 +129,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
         </div>
 
         {/* Body */}
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           {loadingStatus ? (
             <div className="py-10 flex flex-col items-center gap-3 text-slate-500 text-xs">
               <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
@@ -247,7 +247,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
           )}
         </div>
 
-        <div className="px-6 py-3.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-500">
+        <div className="px-4 sm:px-6 py-3.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
           <span>Server-verified role access</span>
           <span className="font-mono">Xyperis Pvt. Ltd.</span>
         </div>
@@ -383,10 +383,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden text-xs">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/50">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-blue-600 flex items-center justify-center text-white">
               <Shield className="w-4 h-4" />
@@ -482,7 +482,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       return (
                         <div
                           key={usr.id}
-                          className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
+                          className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
@@ -648,7 +648,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between">
+        <div className="px-4 sm:px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => {

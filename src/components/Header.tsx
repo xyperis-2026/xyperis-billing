@@ -100,9 +100,9 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
         <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0">
-          <span className="font-medium text-slate-900 dark:text-slate-100 truncate max-w-[120px] sm:max-w-[200px]">{company.name}</span>
-          <span className="text-slate-300 dark:text-slate-600">/</span>
-          <span className="text-slate-600 dark:text-slate-300 font-semibold truncate">{meta.crumb}</span>
+          <span className="hidden sm:inline font-medium text-slate-900 dark:text-slate-100 truncate max-w-[160px] md:max-w-[200px]">{company.name}</span>
+          <span className="hidden sm:inline text-slate-300 dark:text-slate-600">/</span>
+          <span className="text-slate-700 dark:text-slate-200 font-semibold truncate">{meta.crumb}</span>
         </div>
       </div>
 
@@ -122,15 +122,15 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Zone 3: Actions & Notifications & Profile Dropdown */}
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {/* Create Button with Dropdown */}
         <div className="relative">
           <button
             onClick={() => setCreateMenuOpen(!createMenuOpen)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-lg shadow-xs transition-colors whitespace-nowrap"
+            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-lg shadow-xs transition-colors whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Create</span>
+            <span className="hidden min-[380px]:inline">Create</span>
             <ChevronDown className="w-3 h-3 opacity-80" />
           </button>
 
@@ -205,7 +205,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className="fixed inset-0 z-30"
                 onClick={() => setNotificationOpen(false)}
               />
-              <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-800 overflow-hidden z-40">
+              <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-80 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-800 overflow-hidden z-40">
                 <div className="p-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/50">
                   <span className="text-xs font-semibold text-slate-900 dark:text-white">
                     Notifications

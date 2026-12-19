@@ -1,5 +1,4 @@
-import { jsPDF } from 'jspdf';
-import QRCode from 'qrcode';
+import type { jsPDF as JsPDFInstance } from 'jspdf';
 import { Invoice, Quotation, CompanyProfile, CompanyAuthority } from '../types';
 import { calculateLineItem, generateHsnSummary, formatINR } from './gstCalculator';
 
@@ -30,7 +29,7 @@ export function getCompanyAuthorities(company: CompanyProfile): CompanyAuthority
  * Returns the updated vertical cursor y.
  */
 function drawAuthoritySignaturesBox(
-  doc: jsPDF,
+  doc: JsPDFInstance,
   opts: {
     y: number;
     margin: number;
@@ -215,6 +214,7 @@ export async function downloadInvoicePdf(
   invoice: Invoice,
   company: CompanyProfile
 ): Promise<void> {
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -450,6 +450,7 @@ export async function downloadInvoicePdf(
       invoice.grandTotal,
       invoice.invoiceNumber
     );
+    const QRCode = (await import('qrcode')).default;
     const qrDataUrl = await QRCode.toDataURL(upiUri, { margin: 1, width: 100 });
     doc.addImage(qrDataUrl, 'PNG', margin + 2.5, leftY + 2.5, qrSize, qrSize);
   } catch (err) {
@@ -625,6 +626,7 @@ export async function downloadQuotationPdf(
   quotation: Quotation,
   company: CompanyProfile
 ): Promise<void> {
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
