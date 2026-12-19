@@ -1,0 +1,460 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { Sidebar, ActiveTab } from './components/Sidebar';
+import { Header } from './components/Header';
+import { Dashboard } from './components/Dashboard';
+import { ClientManagement } from './components/Clients/ClientManagement';
+import { InvoiceManagement } from './components/Invoices/InvoiceManagement';
+import { QuotationManagement } from './components/Quotations/QuotationManagement';
+import { GstCompliance } from './components/GstCompliance/GstCompliance';
+import { CompanyProfilePage } from './components/CompanyProfile/CompanyProfilePage';
+import { ArchitectureViewer } from './components/Architecture/ArchitectureViewer';
+import { AuthGate, AuthModal } from './components/Auth/AuthModal';
+import { PackageManagement } from './components/Packages/PackageManagement';
+
+import { CompanyProfile, Client, Invoice, Quotation, User, ServicePackage } from './types';
+import { StorageService } from './services/storage';
+import { downloadFile } from './services/gstExport';
+import { logoutSession, setUnauthorizedHandler } from './services/authClient';
+
+const ALLOWED_TABS_BY_ROLE: Record<User['role'], ActiveTab[]> = {
+  super_admin: [
+    'dashboard',
+    'clients',
+    'packages',
+    'quotations',
+    'invoices',
+    'gst',
+    'company',
+    'architecture',
+  ],
+  finance_manager: ['dashboard', 'clients', 'packages', 'quotations', 'invoices', 'gst'],
+  sales_executive: ['dashboard', 'clients', 'packages', 'quotations'],
+};
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [isDark, setIsDark] = useState<boolean>(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
+
+  // Core Data State
+  const [company, setCompany] = useState<CompanyProfile>(() => StorageService.getCompanyProfile());
+  const [clients, setClients] = useState<Client[]>(() => StorageService.getClients());
+  const [invoices, setInvoices] = useState<Invoice[]>(() => StorageService.getInvoices());
+  const [quotations, setQuotations] = useState<Quotation[]>(() => StorageService.getQuotations());
+  const [packages, setPackages] = useState<ServicePackage[]>(() => StorageService.getPackages());
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+
+  // Inter-module pre-fill state
+  const [prefillClientForInvoice, setPrefillClientForInvoice] = useState<Client | null>(null);
+  const [prefillClientForQuote, setPrefillClientForQuote] = useState<Client | null>(null);
+  const [prefillPackageForInvoice, setPrefillPackageForInvoice] = useState<ServicePackage | null>(null);
+  const [prefillPackageForQuote, setPrefillPackageForQuote] = useState<ServicePackage | null>(null);
+
+  // Account & Team Authorization modal
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+
+  // Clear stale browser-cached user records and kick back to login on 401
+  useEffect(() => {
+    try {
+      localStorage.removeItem('xyperis_current_user');
+    } catch {
+      // ignore storage errors
+    }
+    setUnauthorizedHandler(() => {
+      setCurrentUser(null);
+      setIsAuthModalOpen(false);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  // Redirect user away from tabs not permitted for their role
+  useEffect(() => {
+    if (!currentUser) return;
+    const allowed = ALLOWED_TABS_BY_ROLE[currentUser.role] || ['dashboard'];
+    if (!allowed.includes(activeTab)) {
+      setActiveTab('dashboard');
+    }
+  }, [currentUser, activeTab]);
+
+  const handleSignOut = async () => {
+    await logoutSession();
+    setIsAuthModalOpen(false);
+    setActiveTab('dashboard');
+    setCurrentUser(null);
+  };
+
+  // Synchronize Dark Theme class with <html>
+  useEffect(() => {
+    if (isDark) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [isDark]);
+
+  const toggleTheme = () => {
+    setIsDark((prev) => !prev);
+  };
+
+  // State update helpers with localStorage persistence
+  const handleSaveCompany = (updated: CompanyProfile) => {
+    setCompany(updated);
+    StorageService.saveCompanyProfile(updated);
+  };
+
+  const handleSaveClient = (updatedClient: Client) => {
+    setClients((prev) => {
+      const exists = prev.some((c) => c.id === updatedClient.id);
+      const next = exists
+        ? prev.map((c) => (c.id === updatedClient.id ? updatedClient : c))
+        : [updatedClient, ...prev];
+      StorageService.saveClients(next);
+      return next;
+    });
+  };
+
+  const handleDeleteClient = (clientId: string) => {
+    setClients((prev) => {
+      const next = prev.filter((c) => c.id !== clientId);
+      StorageService.saveClients(next);
+      return next;
+    });
+  };
+
+  const handleSaveInvoice = (updatedInvoice: Invoice) => {
+    setInvoices((prev) => {
+      const exists = prev.some((i) => i.id === updatedInvoice.id);
+      const next = exists
+        ? prev.map((i) => (i.id === updatedInvoice.id ? updatedInvoice : i))
+        : [updatedInvoice, ...prev];
+      StorageService.saveInvoices(next);
+      return next;
+    });
+  };
+
+  const handleDeleteInvoice = (invoiceId: string) => {
+    setInvoices((prev) => {
+      const next = prev.filter((i) => i.id !== invoiceId);
+      StorageService.saveInvoices(next);
+      return next;
+    });
+  };
+
+  const handleSaveQuotation = (updatedQuote: Quotation) => {
+    setQuotations((prev) => {
+      const exists = prev.some((q) => q.id === updatedQuote.id);
+      const next = exists
+        ? prev.map((q) => (q.id === updatedQuote.id ? updatedQuote : q))
+        : [updatedQuote, ...prev];
+      StorageService.saveQuotations(next);
+      return next;
+    });
+  };
+
+  const handleDeleteQuotation = (quoteId: string) => {
+    setQuotations((prev) => {
+      const next = prev.filter((q) => q.id !== quoteId);
+      StorageService.saveQuotations(next);
+      return next;
+    });
+  };
+
+  const handleSavePackage = (updatedPackage: ServicePackage) => {
+    setPackages((prev) => {
+      const exists = prev.some((p) => p.id === updatedPackage.id);
+      const next = exists
+        ? prev.map((p) => (p.id === updatedPackage.id ? updatedPackage : p))
+        : [updatedPackage, ...prev];
+      StorageService.savePackages(next);
+      return next;
+    });
+  };
+
+  const handleSavePackagesBatch = (newPackages: ServicePackage[]) => {
+    setPackages((prev) => {
+      const next = [...newPackages, ...prev];
+      StorageService.savePackages(next);
+      return next;
+    });
+  };
+
+  const handleDeletePackage = (packageId: string) => {
+    setPackages((prev) => {
+      const next = prev.filter((p) => p.id !== packageId);
+      StorageService.savePackages(next);
+      return next;
+    });
+  };
+
+  // Convert Quote to Invoice
+  const handleConvertQuoteToInvoice = (quote: Quotation) => {
+    const client = clients.find((c) => c.id === quote.clientId);
+    const clientStateCode = client ? client.stateCode : company.stateCode;
+    const isIntra = clientStateCode.trim() === company.stateCode.trim();
+
+    const newInvoice: Invoice = {
+      id: `inv_${Date.now()}`,
+      invoiceNumber: `${company.invoicePrefix || 'INV-2026-'}${String(invoices.length + 1).padStart(3, '0')}`,
+      date: new Date().toISOString().split('T')[0],
+      dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      clientId: quote.clientId,
+      clientName: quote.clientName,
+      clientGstin: client?.gstin || '',
+      clientAddress: client?.billingAddress || '',
+      clientCity: client?.city || '',
+      clientState: client?.state || company.state,
+      clientStateCode,
+      placeOfSupply: `${clientStateCode}-${client?.state || company.state}`,
+      isGstInvoice: quote.isGstQuote,
+      supplyType: !quote.isGstQuote ? 'non-gst' : isIntra ? 'intra-state' : 'inter-state',
+      reverseCharge: false,
+      items: quote.items,
+      subtotal: quote.subtotal,
+      totalDiscount: 0,
+      taxableAmount: quote.taxableAmount,
+      cgstTotal: isIntra && quote.isGstQuote ? quote.totalTax / 2 : 0,
+      sgstTotal: isIntra && quote.isGstQuote ? quote.totalTax / 2 : 0,
+      igstTotal: !isIntra && quote.isGstQuote ? quote.totalTax : 0,
+      totalTax: quote.totalTax,
+      grandTotal: quote.grandTotal,
+      amountInWords: '',
+      status: 'pending',
+      payments: [],
+      notes: `Converted from Quotation ${quote.quotationNumber}. ${quote.notes || ''}`,
+      termsAndConditions: quote.termsAndConditions || company.defaultTerms,
+      createdAt: new Date().toISOString(),
+    };
+
+    // Update quote status to converted
+    const updatedQuote: Quotation = {
+      ...quote,
+      status: 'converted',
+      convertedInvoiceId: newInvoice.id,
+    };
+    handleSaveQuotation(updatedQuote);
+
+    // Add invoice and redirect
+    handleSaveInvoice(newInvoice);
+    setActiveTab('invoices');
+  };
+
+  // Cross-module navigations
+  const handleCreateInvoiceForClient = (client: Client) => {
+    setPrefillClientForInvoice(client);
+    setActiveTab('invoices');
+  };
+
+  const handleCreateQuoteForClient = (client: Client) => {
+    setPrefillClientForQuote(client);
+    setActiveTab('quotations');
+  };
+
+  const handleCreateQuoteFromPackage = (pkg: ServicePackage) => {
+    setPrefillPackageForQuote(pkg);
+    setActiveTab('quotations');
+  };
+
+  const handleCreateInvoiceFromPackage = (pkg: ServicePackage) => {
+    setPrefillPackageForInvoice(pkg);
+    setActiveTab('invoices');
+  };
+
+  // Database Backup & Reset
+  const handleExportBackup = () => {
+    const backupJson = StorageService.exportDatabaseBackup();
+    downloadFile(backupJson, `Xyperis_Billing_Backup_${new Date().toISOString().split('T')[0]}.json`, 'application/json');
+  };
+
+  const handleImportBackup = (jsonStr: string) => {
+    const ok = StorageService.importDatabaseBackup(jsonStr);
+    if (ok) {
+      setCompany(StorageService.getCompanyProfile());
+      setClients(StorageService.getClients());
+      setInvoices(StorageService.getInvoices());
+      setQuotations(StorageService.getQuotations());
+      setPackages(StorageService.getPackages());
+    }
+    return ok;
+  };
+
+  const handleResetDemoData = () => {
+    StorageService.resetToDefault();
+    setCompany(StorageService.getCompanyProfile());
+    setClients(StorageService.getClients());
+    setInvoices(StorageService.getInvoices());
+    setQuotations(StorageService.getQuotations());
+    setPackages(StorageService.getPackages());
+  };
+
+  // Pending count for sidebar badge
+  const pendingInvoicesCount = invoices.filter((i) => i.status === 'pending' || i.status === 'overdue').length;
+  const activeClientsCount = clients.filter((c) => c.status === 'active').length;
+
+  // Enforce login authorization gate when not authenticated
+  if (!currentUser) {
+    return (
+      <AuthGate
+        companyName={company.name || 'Xyperis Pvt. Ltd.'}
+        onAuthenticated={(usr) => {
+          setCurrentUser(usr);
+          setActiveTab('dashboard');
+        }}
+      />
+    );
+  }
+
+  const allowedTabs = ALLOWED_TABS_BY_ROLE[currentUser.role] || ['dashboard'];
+  const canAccess = (tab: ActiveTab) => allowedTabs.includes(tab);
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased font-sans transition-colors">
+      {/* Primary Sidebar */}
+      <Sidebar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        currentUser={currentUser}
+        company={company}
+        isDark={isDark}
+        toggleTheme={toggleTheme}
+        onLogout={() => void handleSignOut()}
+        pendingInvoicesCount={pendingInvoicesCount}
+        activeClientsCount={activeClientsCount}
+        packagesCount={packages.length}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+      />
+
+      {/* Main Viewport */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <Header
+          currentTab={activeTab}
+          onNewInvoice={() => {
+            setPrefillClientForInvoice(null);
+            setPrefillPackageForInvoice(null);
+            setActiveTab('invoices');
+          }}
+          onNewQuote={() => {
+            setPrefillClientForQuote(null);
+            setPrefillPackageForQuote(null);
+            setActiveTab('quotations');
+          }}
+          onNewClient={() => setActiveTab('clients')}
+          onNewPackage={() => setActiveTab('packages')}
+          currentUser={currentUser}
+          onSwitchUser={() => setIsAuthModalOpen(true)}
+          onSignOut={() => void handleSignOut()}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          company={company}
+          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+        />
+
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <div className="max-w-7xl mx-auto">
+            {activeTab === 'dashboard' && (
+              <Dashboard
+                invoices={invoices}
+                clients={clients}
+                quotations={quotations}
+                company={company}
+                currentUser={currentUser}
+                onNavigate={(tab) => setActiveTab(tab)}
+                onNewInvoice={() => setActiveTab('invoices')}
+                onNewQuote={() => setActiveTab('quotations')}
+              />
+            )}
+
+            {activeTab === 'packages' && (
+              <PackageManagement
+                packages={packages}
+                onSavePackage={handleSavePackage}
+                onSavePackagesBatch={handleSavePackagesBatch}
+                onDeletePackage={handleDeletePackage}
+                onCreateQuoteFromPackage={handleCreateQuoteFromPackage}
+                onCreateInvoiceFromPackage={handleCreateInvoiceFromPackage}
+              />
+            )}
+
+            {activeTab === 'invoices' && canAccess('invoices') && (
+              <InvoiceManagement
+                invoices={invoices}
+                clients={clients}
+                company={company}
+                packages={packages}
+                onSaveInvoice={handleSaveInvoice}
+                onDeleteInvoice={handleDeleteInvoice}
+                onSaveClient={handleSaveClient}
+                initialCreateClient={prefillClientForInvoice}
+                onClearInitialClient={() => setPrefillClientForInvoice(null)}
+                initialCreatePackage={prefillPackageForInvoice}
+                onClearInitialPackage={() => setPrefillPackageForInvoice(null)}
+              />
+            )}
+
+            {activeTab === 'quotations' && canAccess('quotations') && (
+              <QuotationManagement
+                quotations={quotations}
+                clients={clients}
+                company={company}
+                packages={packages}
+                onSaveQuotation={handleSaveQuotation}
+                onDeleteQuotation={handleDeleteQuotation}
+                onSaveClient={handleSaveClient}
+                onConvertQuoteToInvoice={handleConvertQuoteToInvoice}
+                initialCreateClient={prefillClientForQuote}
+                onClearInitialClient={() => setPrefillClientForQuote(null)}
+                initialCreatePackage={prefillPackageForQuote}
+                onClearInitialPackage={() => setPrefillPackageForQuote(null)}
+              />
+            )}
+
+            {activeTab === 'clients' && canAccess('clients') && (
+              <ClientManagement
+                clients={clients}
+                invoices={invoices}
+                quotations={quotations}
+                onSaveClient={handleSaveClient}
+                onDeleteClient={handleDeleteClient}
+                onCreateInvoiceForClient={handleCreateInvoiceForClient}
+                onCreateQuoteForClient={handleCreateQuoteForClient}
+              />
+            )}
+
+            {activeTab === 'gst' && canAccess('gst') && (
+              <GstCompliance
+                invoices={invoices}
+                company={company}
+              />
+            )}
+
+            {activeTab === 'company' && canAccess('company') && (
+              <CompanyProfilePage
+                company={company}
+                onSaveProfile={handleSaveCompany}
+                onExportBackup={handleExportBackup}
+                onImportBackup={handleImportBackup}
+                onResetDemoData={handleResetDemoData}
+              />
+            )}
+
+            {activeTab === 'architecture' && canAccess('architecture') && (
+              <ArchitectureViewer />
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* Account & Team Authorization Modal */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        currentUser={currentUser}
+        onSignOut={() => void handleSignOut()}
+      />
+    </div>
+  );
+}

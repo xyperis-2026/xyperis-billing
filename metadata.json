@@ -1,0 +1,6 @@
+{
+  "name": "Nexora Billing, CRM & GST Platform",
+  "description": "Comprehensive Billing, Client CRM, Quotations, and GST Compliance suite tailored for IT startups and services firms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
