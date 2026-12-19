@@ -4,6 +4,7 @@ dotenv.config();
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import crypto from 'crypto';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
@@ -233,8 +234,38 @@ async function startServer() {
   const AUTH_TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
   const AUTH_SECRET =
     process.env.AUTH_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
-  const DATA_DIR = path.resolve(__dirname, '.data');
-  const USERS_FILE = path.join(DATA_DIR, 'auth-users.json');
+  const PRIMARY_DATA_DIR = process.env.AUTH_DATA_DIR
+    ? path.resolve(process.env.AUTH_DATA_DIR)
+    : path.resolve(__dirname, '.data');
+  const FALLBACK_DATA_DIR = path.join(os.tmpdir(), 'xyperis-billing-data');
+  let activeDataDir = PRIMARY_DATA_DIR;
+
+  function getUsersFilePath(dir = activeDataDir): string {
+    return path.join(dir, 'auth-users.json');
+  }
+
+  function ensureWritableDataDir(dir: string): boolean {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  if (!ensureWritableDataDir(PRIMARY_DATA_DIR)) {
+    if (ensureWritableDataDir(FALLBACK_DATA_DIR)) {
+      activeDataDir = FALLBACK_DATA_DIR;
+      console.warn(
+        `Auth data dir "${PRIMARY_DATA_DIR}" is not writable; using fallback "${FALLBACK_DATA_DIR}".`
+      );
+    } else {
+      console.error(
+        `Neither "${PRIMARY_DATA_DIR}" nor "${FALLBACK_DATA_DIR}" is writable for auth storage.`
+      );
+    }
+  }
 
   // Ensure token revocation list stays bounded in memory
   const revokedTokenIds = new Map<string, number>();
@@ -300,22 +331,47 @@ async function startServer() {
   }
 
   function readUsersStore(): StoredUser[] {
-    try {
-      if (!fs.existsSync(USERS_FILE)) return [];
-      const raw = fs.readFileSync(USERS_FILE, 'utf8');
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? (parsed as StoredUser[]) : [];
-    } catch (err) {
-      console.error('Failed to read auth user store:', err);
-      return [];
+    const candidates =
+      activeDataDir === FALLBACK_DATA_DIR
+        ? [getUsersFilePath(FALLBACK_DATA_DIR), getUsersFilePath(PRIMARY_DATA_DIR)]
+        : [getUsersFilePath(PRIMARY_DATA_DIR), getUsersFilePath(FALLBACK_DATA_DIR)];
+
+    for (const filePath of candidates) {
+      try {
+        if (!fs.existsSync(filePath)) continue;
+        const raw = fs.readFileSync(filePath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed as StoredUser[];
+      } catch (err) {
+        console.error(`Failed to read auth user store at ${filePath}:`, err);
+      }
     }
+    return [];
+  }
+
+  function writeUsersToDir(dir: string, users: StoredUser[]): void {
+    fs.mkdirSync(dir, { recursive: true });
+    const targetFile = getUsersFilePath(dir);
+    const tmpPath = `${targetFile}.tmp.${process.pid}.${Date.now()}`;
+    fs.writeFileSync(tmpPath, JSON.stringify(users, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpPath, targetFile);
   }
 
   function writeUsersStore(users: StoredUser[]): void {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmpPath = `${USERS_FILE}.tmp.${process.pid}`;
-    fs.writeFileSync(tmpPath, JSON.stringify(users, null, 2), { encoding: 'utf8', mode: 0o600 });
-    fs.renameSync(tmpPath, USERS_FILE);
+    try {
+      writeUsersToDir(activeDataDir, users);
+    } catch (primaryErr) {
+      if (activeDataDir !== FALLBACK_DATA_DIR) {
+        console.warn(
+          `Primary auth store write failed at "${activeDataDir}"; switching to "${FALLBACK_DATA_DIR}".`,
+          primaryErr
+        );
+        writeUsersToDir(FALLBACK_DATA_DIR, users);
+        activeDataDir = FALLBACK_DATA_DIR;
+      } else {
+        throw primaryErr;
+      }
+    }
   }
 
   function toPublicUser(u: StoredUser): PublicUser {
@@ -438,174 +494,194 @@ async function startServer() {
 
   // Auth status (used by login screen to decide between first-run setup vs sign-in)
   app.get('/api/auth/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const envAdmin = getEnvAdminConfig();
     const users = readUsersStore();
+    const hasAdminAccount = Boolean(envAdmin) || users.some((u) => u.role === 'super_admin');
     return res.json({
       hasUsers: users.length > 0,
       envAdminConfigured: Boolean(envAdmin),
-      requiresSetup: !envAdmin && users.length === 0,
+      requiresSetup: !hasAdminAccount,
       adminEmailHint: '',
     });
   });
 
-  // One-time first-run admin bootstrap (locks automatically once any user exists or ADMIN_PASSWORD is set)
+  // One-time first-run admin bootstrap (locks automatically once a super_admin exists or ADMIN_PASSWORD is set)
   app.post('/api/auth/bootstrap', (req, res) => {
-    const ip = req.ip || 'unknown';
-    if (isRateLimited(ip, 10)) {
-      return res.status(429).json({ error: 'Too many attempts. Please wait a few minutes.' });
-    }
+    try {
+      const ip = req.ip || 'unknown';
+      if (isRateLimited(ip, 10)) {
+        return res.status(429).json({ error: 'Too many attempts. Please wait a few minutes.' });
+      }
 
-    const envAdmin = getEnvAdminConfig();
-    const existingUsers = readUsersStore();
-    if (envAdmin || existingUsers.length > 0) {
-      return res.status(409).json({
-        error: 'Admin setup has already been completed. Please sign in with your credentials.',
+      const envAdmin = getEnvAdminConfig();
+      const existingUsers = readUsersStore();
+      const hasAdminAccount =
+        Boolean(envAdmin) || existingUsers.some((u) => u.role === 'super_admin');
+      if (hasAdminAccount) {
+        return res.status(409).json({
+          error: 'Admin setup has already been completed. Please sign in with your credentials.',
+        });
+      }
+
+      const name = sanitizeString(req.body?.name, '', 120);
+      const email = sanitizeString(req.body?.email, '', 200).toLowerCase();
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+      if (!name || name.length < 2) {
+        return res.status(400).json({ error: 'Please enter the administrator full name.' });
+      }
+      if (!isValidEmail(email)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+      if (!timingSafeStringEqual(email, PRIMARY_ADMIN_EMAIL)) {
+        return res.status(403).json({
+          error: 'Only the authorized primary Super Admin email can complete initial setup.',
+        });
+      }
+      if (password.length < 8) {
+        return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+      }
+      if (password.length > 200) {
+        return res.status(400).json({ error: 'Password must be 200 characters or fewer.' });
+      }
+
+      const newAdmin: StoredUser = {
+        id: `usr_${crypto.randomUUID()}`,
+        name,
+        email,
+        role: 'super_admin',
+        department: 'Executive / Founder',
+        passwordHash: hashPassword(password),
+        createdAt: new Date().toISOString(),
+      };
+
+      const filteredUsers = existingUsers.filter((u) => u.email.toLowerCase() !== email);
+      writeUsersStore([...filteredUsers, newAdmin]);
+      const publicUser = toPublicUser(newAdmin);
+      const token = signToken(publicUser);
+      return res.status(201).json({ token, user: publicUser });
+    } catch (err) {
+      console.error('Admin bootstrap error:', err);
+      return res.status(500).json({
+        error: 'Unable to save admin account on the server. Please check server storage permissions.',
       });
     }
-
-    const name = sanitizeString(req.body?.name, '', 120);
-    const email = sanitizeString(req.body?.email, '', 200).toLowerCase();
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-
-    if (!name || name.length < 2) {
-      return res.status(400).json({ error: 'Please enter the administrator full name.' });
-    }
-    if (!isValidEmail(email)) {
-      return res.status(400).json({ error: 'Please enter a valid email address.' });
-    }
-    if (!timingSafeStringEqual(email, PRIMARY_ADMIN_EMAIL)) {
-      return res.status(403).json({
-        error: 'Only the authorized primary Super Admin email can complete initial setup.',
-      });
-    }
-    if (password.length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
-    }
-
-    const newAdmin: StoredUser = {
-      id: `usr_${crypto.randomUUID()}`,
-      name,
-      email,
-      role: 'super_admin',
-      department: 'Executive / Founder',
-      passwordHash: hashPassword(password),
-      createdAt: new Date().toISOString(),
-    };
-
-    writeUsersStore([newAdmin]);
-    const publicUser = toPublicUser(newAdmin);
-    const token = signToken(publicUser);
-    return res.status(201).json({ token, user: publicUser });
   });
 
   // Real credential verification login
   app.post('/api/auth/login', (req, res) => {
-    const ip = req.ip || 'unknown';
-    if (isRateLimited(ip, 15)) {
-      return res.status(429).json({ error: 'Too many sign-in attempts. Please wait 5 minutes.' });
-    }
+    try {
+      const ip = req.ip || 'unknown';
+      if (isRateLimited(ip, 15)) {
+        return res.status(429).json({ error: 'Too many sign-in attempts. Please wait 5 minutes.' });
+      }
 
-    const email = sanitizeString(req.body?.email, '', 200).toLowerCase();
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const email = sanitizeString(req.body?.email, '', 200).toLowerCase();
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required.' });
-    }
+      if (!email || !password) {
+        return res.status(400).json({ error: 'Email and password are required.' });
+      }
 
-    // Environment-configured admin always overrides fallback store hash
-    const envAdmin = getEnvAdminConfig();
-    if (envAdmin && timingSafeStringEqual(email, envAdmin.email)) {
-      if (!timingSafeStringEqual(password, envAdmin.password)) {
+      // Environment-configured admin always overrides fallback store hash
+      const envAdmin = getEnvAdminConfig();
+      if (envAdmin && timingSafeStringEqual(email, envAdmin.email)) {
+        if (!timingSafeStringEqual(password, envAdmin.password)) {
+          return res.status(401).json({ error: 'Invalid email or password.' });
+        }
+        const adminUser: PublicUser = {
+          id: 'usr_env_admin',
+          name: 'Xyperis Administrator',
+          email: envAdmin.email,
+          role: 'super_admin',
+          department: 'Executive / Founder',
+        };
+        return res.json({ token: signToken(adminUser), user: adminUser });
+      }
+
+      const users = readUsersStore();
+      const matched = users.find((u) => u.email.toLowerCase() === email);
+      if (!matched || !verifyPassword(password, matched.passwordHash)) {
         return res.status(401).json({ error: 'Invalid email or password.' });
       }
-      const adminUser: PublicUser = {
-        id: 'usr_env_admin',
-        name: 'Xyperis Administrator',
-        email: envAdmin.email,
-        role: 'super_admin',
-        department: 'Executive / Founder',
-      };
-      return res.json({ token: signToken(adminUser), user: adminUser });
-    }
 
-    const users = readUsersStore();
-    const matched = users.find((u) => u.email.toLowerCase() === email);
-    if (!matched || !verifyPassword(password, matched.passwordHash)) {
-      return res.status(401).json({ error: 'Invalid email or password.' });
+      const publicUser = toPublicUser(matched);
+      return res.json({ token: signToken(publicUser), user: publicUser });
+    } catch (err) {
+      console.error('Login error:', err);
+      return res.status(500).json({ error: 'Unable to verify credentials right now. Please try again.' });
     }
-
-    const publicUser = toPublicUser(matched);
-    return res.json({ token: signToken(publicUser), user: publicUser });
   });
 
   // Public self-service account registration (always least-privilege role, rate-limited)
   app.post('/api/auth/signup', (req, res) => {
-    const ip = req.ip || 'unknown';
-    if (isRateLimited(`signup:${ip}`, 8, 10 * 60 * 1000)) {
-      return res.status(429).json({
-        error: 'Too many account creation attempts. Please wait a few minutes and try again.',
+    try {
+      const ip = req.ip || 'unknown';
+      if (isRateLimited(`signup:${ip}`, 8, 10 * 60 * 1000)) {
+        return res.status(429).json({
+          error: 'Too many account creation attempts. Please wait a few minutes and try again.',
+        });
+      }
+
+      const users = readUsersStore();
+      if (users.length >= 200) {
+        return res.status(403).json({
+          error: 'Maximum workspace account limit reached. Please contact the administrator.',
+        });
+      }
+
+      const name = sanitizeString(req.body?.name, '', 120);
+      const email = sanitizeString(req.body?.email, '', 200).toLowerCase();
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const department = sanitizeString(req.body?.department, '', 100);
+
+      if (!name || name.length < 2) {
+        return res.status(400).json({ error: 'Please enter your full name (at least 2 characters).' });
+      }
+      if (!isValidEmail(email)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+      if (password.length < 8) {
+        return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+      }
+      if (password.length > 200) {
+        return res.status(400).json({ error: 'Password must be 200 characters or fewer.' });
+      }
+
+      if (timingSafeStringEqual(email, PRIMARY_ADMIN_EMAIL)) {
+        return res.status(409).json({
+          error: 'This email is reserved for the workspace Super Admin. Please use Admin Setup or Sign In.',
+        });
+      }
+
+      if (users.some((u) => u.email.toLowerCase() === email)) {
+        return res.status(409).json({
+          error: 'An account with this email already exists. Please sign in instead.',
+        });
+      }
+
+      // Never trust client-supplied role on public signup; assign least-privilege role
+      const assignedRole: UserRole = 'sales_executive';
+      const created: StoredUser = {
+        id: `usr_${crypto.randomUUID()}`,
+        name,
+        email,
+        role: assignedRole,
+        department: department || defaultDepartmentForRole(assignedRole),
+        passwordHash: hashPassword(password),
+        createdAt: new Date().toISOString(),
+      };
+
+      writeUsersStore([...users, created]);
+      const publicUser = toPublicUser(created);
+      return res.status(201).json({ token: signToken(publicUser), user: publicUser });
+    } catch (err) {
+      console.error('Signup error:', err);
+      return res.status(500).json({
+        error: 'Unable to save new account on the server. Please check server storage permissions.',
       });
     }
-
-    const envAdmin = getEnvAdminConfig();
-    const users = readUsersStore();
-    if (!envAdmin && users.length === 0) {
-      return res.status(409).json({
-        error: 'Please complete the initial Super Admin setup before creating additional accounts.',
-      });
-    }
-
-    if (users.length >= 200) {
-      return res.status(403).json({
-        error: 'Maximum workspace account limit reached. Please contact the administrator.',
-      });
-    }
-
-    const name = sanitizeString(req.body?.name, '', 120);
-    const email = sanitizeString(req.body?.email, '', 200).toLowerCase();
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const department = sanitizeString(req.body?.department, '', 100);
-
-    if (!name || name.length < 2) {
-      return res.status(400).json({ error: 'Please enter your full name (at least 2 characters).' });
-    }
-    if (!isValidEmail(email)) {
-      return res.status(400).json({ error: 'Please enter a valid email address.' });
-    }
-    if (password.length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
-    }
-    if (password.length > 200) {
-      return res.status(400).json({ error: 'Password must be 200 characters or fewer.' });
-    }
-
-    if (timingSafeStringEqual(email, PRIMARY_ADMIN_EMAIL)) {
-      return res.status(409).json({
-        error: 'This email is reserved for the workspace Super Admin. Please sign in or use another email.',
-      });
-    }
-
-    if (users.some((u) => u.email.toLowerCase() === email)) {
-      return res.status(409).json({
-        error: 'An account with this email already exists. Please sign in instead.',
-      });
-    }
-
-    // Never trust client-supplied role on public signup; assign least-privilege role
-    const assignedRole: UserRole = 'sales_executive';
-    const created: StoredUser = {
-      id: `usr_${crypto.randomUUID()}`,
-      name,
-      email,
-      role: assignedRole,
-      department: department || defaultDepartmentForRole(assignedRole),
-      passwordHash: hashPassword(password),
-      createdAt: new Date().toISOString(),
-    };
-
-    writeUsersStore([...users, created]);
-    const publicUser = toPublicUser(created);
-    return res.status(201).json({ token: signToken(publicUser), user: publicUser });
   });
 
   // Logout (revoke current token id in memory)
@@ -1022,6 +1098,24 @@ async function startServer() {
       return res.status(status).json({ error: message });
     }
   });
+
+  // Ensure unmatched /api/* routes and errors always return JSON instead of HTML pages
+  app.all('/api/*', (_req, res) => {
+    return res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (!req.path.startsWith('/api/')) return next(err);
+      console.error('Unhandled API error:', err);
+      return res.status(500).json({ error: 'Unexpected server error while processing your request.' });
+    }
+  );
 
   // Frontend serving
   if (!isProduction) {

@@ -74,8 +74,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
     };
   }, []);
 
-  const isSetupMode = Boolean(status?.requiresSetup);
-  const isSignupMode = !isSetupMode && mode === 'signup';
+  const requiresSetup = Boolean(status?.requiresSetup);
+  const isSetupMode = requiresSetup && mode === 'login';
+  const isSignupMode = mode === 'signup';
   const showAccountFields = isSetupMode || isSignupMode;
 
   const switchMode = (nextMode: 'login' | 'signup') => {
@@ -156,43 +157,41 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
           </p>
         </div>
 
-        {/* Mode Switcher (Login / Sign Up) */}
-        {!isSetupMode && (
-          <div className="px-4 sm:px-6 pt-4">
-            <div
-              role="tablist"
-              aria-label="Authentication mode"
-              className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80"
+        {/* Mode Switcher (Login / Admin Setup | Sign Up) */}
+        <div className="px-4 sm:px-6 pt-4">
+          <div
+            role="tablist"
+            aria-label="Authentication mode"
+            className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              onClick={() => switchMode('login')}
+              className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+                mode === 'login'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'login'}
-                onClick={() => switchMode('login')}
-                className={`py-2 text-xs font-semibold rounded-lg transition-all ${
-                  mode === 'login'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                }`}
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'signup'}
-                onClick={() => switchMode('signup')}
-                className={`py-2 text-xs font-semibold rounded-lg transition-all ${
-                  mode === 'signup'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                }`}
-              >
-                Sign Up
-              </button>
-            </div>
+              {requiresSetup ? 'Admin Setup' : 'Login'}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'signup'}
+              onClick={() => switchMode('signup')}
+              className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+                mode === 'signup'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              Sign Up
+            </button>
           </div>
-        )}
+        </div>
 
         {/* Body */}
         <div className="p-4 sm:p-6">
@@ -370,33 +369,31 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
               )}
             </button>
 
-            {!isSetupMode && (
-              <p className="text-center text-[11px] text-slate-500 dark:text-slate-400 pt-1">
-                {mode === 'login' ? (
-                  <>
-                    Don&apos;t have an account?{' '}
-                    <button
-                      type="button"
-                      onClick={() => switchMode('signup')}
-                      className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                    >
-                      Create new account
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    Already have an account?{' '}
-                    <button
-                      type="button"
-                      onClick={() => switchMode('login')}
-                      className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                    >
-                      Sign in
-                    </button>
-                  </>
-                )}
-              </p>
-            )}
+            <p className="text-center text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+              {mode === 'login' ? (
+                <>
+                  Don&apos;t have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => switchMode('signup')}
+                    className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    Create new account
+                  </button>
+                </>
+              ) : (
+                <>
+                  {requiresSetup ? 'Setting up the workspace? ' : 'Already have an account? '}
+                  <button
+                    type="button"
+                    onClick={() => switchMode('login')}
+                    className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    {requiresSetup ? 'Admin setup' : 'Sign in'}
+                  </button>
+                </>
+              )}
+            </p>
           </form>
         </div>
 

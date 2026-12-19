@@ -37,11 +37,35 @@ export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}
 }
 
 async function readJson<T>(response: Response): Promise<T & { error?: string }> {
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    if (response.status === 404 || response.status === 405) {
+      return {
+        error: `Authentication API is unavailable on this deployment (HTTP ${response.status}). Make sure the backend server is deployed.`,
+      } as T & { error?: string };
+    }
+    if (response.status >= 500) {
+      return {
+        error: `Server error while reaching authentication service (HTTP ${response.status}). Please try again shortly.`,
+      } as T & { error?: string };
+    }
+    return {
+      error: 'Unexpected non-JSON response from authentication server. Please verify backend deployment.',
+    } as T & { error?: string };
+  }
   return (await response.json().catch(() => ({}))) as T & { error?: string };
 }
 
+async function safeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch {
+    throw new Error('Unable to reach the authentication server. Check your connection or deployment status.');
+  }
+}
+
 export async function getAuthStatus(): Promise<AuthStatus> {
-  const res = await fetch('/api/auth/status');
+  const res = await safeFetch('/api/auth/status', { cache: 'no-store' });
   const data = await readJson<AuthStatus>(res);
   if (!res.ok) {
     throw new Error(data.error || 'Unable to check authentication status.');
@@ -59,7 +83,7 @@ export async function bootstrapAdmin(params: {
   email: string;
   password: string;
 }): Promise<User> {
-  const res = await fetch('/api/auth/bootstrap', {
+  const res = await safeFetch('/api/auth/bootstrap', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
@@ -73,14 +97,14 @@ export async function bootstrapAdmin(params: {
 }
 
 export async function loginWithCredentials(email: string, password: string): Promise<User> {
-  const res = await fetch('/api/auth/login', {
+  const res = await safeFetch('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
   });
   const data = await readJson<{ token?: string; user?: User }>(res);
   if (!res.ok || !data.token || !data.user) {
-    throw new Error(data.error || 'Invalid email or password.');
+    throw new Error(data.error || (res.status >= 500 ? `Server error (HTTP ${res.status}). Please try again.` : 'Invalid email or password.'));
   }
   setAccessToken(data.token);
   return data.user;
@@ -92,14 +116,14 @@ export async function signupAccount(params: {
   password: string;
   department?: string;
 }): Promise<User> {
-  const res = await fetch('/api/auth/signup', {
+  const res = await safeFetch('/api/auth/signup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
   const data = await readJson<{ token?: string; user?: User }>(res);
   if (!res.ok || !data.token || !data.user) {
-    throw new Error(data.error || 'Could not create account.');
+    throw new Error(data.error || (res.status >= 500 ? `Server error (HTTP ${res.status}). Please try again.` : 'Could not create account.'));
   }
   setAccessToken(data.token);
   return data.user;
