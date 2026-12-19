@@ -86,6 +86,25 @@ export async function loginWithCredentials(email: string, password: string): Pro
   return data.user;
 }
 
+export async function signupAccount(params: {
+  name: string;
+  email: string;
+  password: string;
+  department?: string;
+}): Promise<User> {
+  const res = await fetch('/api/auth/signup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await readJson<{ token?: string; user?: User }>(res);
+  if (!res.ok || !data.token || !data.user) {
+    throw new Error(data.error || 'Could not create account.');
+  }
+  setAccessToken(data.token);
+  return data.user;
+}
+
 export async function logoutSession(): Promise<void> {
   try {
     if (inMemoryAccessToken) {
@@ -138,6 +157,19 @@ export async function createTeamUser(params: {
   const data = await readJson<{ user?: User }>(res);
   if (!res.ok || !data.user) {
     throw new Error(data.error || 'Failed to create team account.');
+  }
+  return data.user;
+}
+
+export async function updateTeamUserRole(userId: string, role: UserRole): Promise<User> {
+  const res = await authFetch(`/api/auth/users/${encodeURIComponent(userId)}/role`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role }),
+  });
+  const data = await readJson<{ user?: User }>(res);
+  if (!res.ok || !data.user) {
+    throw new Error(data.error || 'Failed to update user role.');
   }
   return data.user;
 }

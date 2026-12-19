@@ -538,6 +538,76 @@ async function startServer() {
     return res.json({ token: signToken(publicUser), user: publicUser });
   });
 
+  // Public self-service account registration (always least-privilege role, rate-limited)
+  app.post('/api/auth/signup', (req, res) => {
+    const ip = req.ip || 'unknown';
+    if (isRateLimited(`signup:${ip}`, 8, 10 * 60 * 1000)) {
+      return res.status(429).json({
+        error: 'Too many account creation attempts. Please wait a few minutes and try again.',
+      });
+    }
+
+    const envAdmin = getEnvAdminConfig();
+    const users = readUsersStore();
+    if (!envAdmin && users.length === 0) {
+      return res.status(409).json({
+        error: 'Please complete the initial Super Admin setup before creating additional accounts.',
+      });
+    }
+
+    if (users.length >= 200) {
+      return res.status(403).json({
+        error: 'Maximum workspace account limit reached. Please contact the administrator.',
+      });
+    }
+
+    const name = sanitizeString(req.body?.name, '', 120);
+    const email = sanitizeString(req.body?.email, '', 200).toLowerCase();
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const department = sanitizeString(req.body?.department, '', 100);
+
+    if (!name || name.length < 2) {
+      return res.status(400).json({ error: 'Please enter your full name (at least 2 characters).' });
+    }
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+    }
+    if (password.length > 200) {
+      return res.status(400).json({ error: 'Password must be 200 characters or fewer.' });
+    }
+
+    if (timingSafeStringEqual(email, PRIMARY_ADMIN_EMAIL)) {
+      return res.status(409).json({
+        error: 'This email is reserved for the workspace Super Admin. Please sign in or use another email.',
+      });
+    }
+
+    if (users.some((u) => u.email.toLowerCase() === email)) {
+      return res.status(409).json({
+        error: 'An account with this email already exists. Please sign in instead.',
+      });
+    }
+
+    // Never trust client-supplied role on public signup; assign least-privilege role
+    const assignedRole: UserRole = 'sales_executive';
+    const created: StoredUser = {
+      id: `usr_${crypto.randomUUID()}`,
+      name,
+      email,
+      role: assignedRole,
+      department: department || defaultDepartmentForRole(assignedRole),
+      passwordHash: hashPassword(password),
+      createdAt: new Date().toISOString(),
+    };
+
+    writeUsersStore([...users, created]);
+    const publicUser = toPublicUser(created);
+    return res.status(201).json({ token: signToken(publicUser), user: publicUser });
+  });
+
   // Logout (revoke current token id in memory)
   app.post('/api/auth/logout', (req: AuthedRequest, res) => {
     const token = extractBearerToken(req);
@@ -651,6 +721,38 @@ async function startServer() {
 
     writeUsersStore([...users, created]);
     return res.status(201).json({ user: toPublicUser(created) });
+  });
+
+  // Super Admin: Update team member role
+  app.patch('/api/auth/users/:id/role', requireAuth, requireRole('super_admin'), (req: AuthedRequest, res) => {
+    const targetId = sanitizeString(req.params?.id, '', 100);
+    const nextRole = sanitizeRole(req.body?.role);
+
+    if (!targetId) {
+      return res.status(400).json({ error: 'User ID is required.' });
+    }
+    if (!nextRole) {
+      return res.status(400).json({ error: 'Invalid role selected.' });
+    }
+    if (targetId === 'usr_env_admin') {
+      return res.status(400).json({ error: 'Environment admin role cannot be changed here.' });
+    }
+    if (req.authUser?.id === targetId && nextRole !== 'super_admin') {
+      return res.status(400).json({ error: 'You cannot downgrade your own Super Admin role.' });
+    }
+
+    const users = readUsersStore();
+    const idx = users.findIndex((u) => u.id === targetId);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'User account not found.' });
+    }
+    if (users[idx].email.toLowerCase() === PRIMARY_ADMIN_EMAIL && nextRole !== 'super_admin') {
+      return res.status(400).json({ error: 'Primary Super Admin role cannot be downgraded.' });
+    }
+
+    users[idx] = { ...users[idx], role: nextRole };
+    writeUsersStore(users);
+    return res.json({ user: toPublicUser(users[idx]) });
   });
 
   // Super Admin: Delete team member login

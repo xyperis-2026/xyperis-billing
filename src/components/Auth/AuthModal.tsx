@@ -14,6 +14,8 @@ import {
   Trash2,
   KeyRound,
   LogOut,
+  User as UserIcon,
+  Building2,
 } from 'lucide-react';
 import { User, UserRole } from '../../types';
 import {
@@ -21,9 +23,11 @@ import {
   getAuthStatus,
   bootstrapAdmin,
   loginWithCredentials,
+  signupAccount,
   changeMyPassword,
   listTeamUsers,
   createTeamUser,
+  updateTeamUserRole,
   deleteTeamUser,
 } from '../../services/authClient';
 
@@ -40,9 +44,10 @@ const ROLE_LABELS: Record<UserRole, string> = {
 
 export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated }) => {
   const [status, setStatus] = useState<AuthStatus | null>(null);
-  const [loadingStatus, setLoadingStatus] = useState(false);
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
 
   const [name, setName] = useState('');
+  const [department, setDepartment] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -61,8 +66,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
       } catch (err) {
         if (!active) return;
         console.warn('Auth status check failed:', err);
-      } finally {
-        if (active) setLoadingStatus(false);
       }
     }
     void load();
@@ -70,6 +73,17 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
       active = false;
     };
   }, []);
+
+  const isSetupMode = Boolean(status?.requiresSetup);
+  const isSignupMode = !isSetupMode && mode === 'signup';
+  const showAccountFields = isSetupMode || isSignupMode;
+
+  const switchMode = (nextMode: 'login' | 'signup') => {
+    setMode(nextMode);
+    setError('');
+    setPassword('');
+    setConfirmPassword('');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,25 +95,33 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
       return;
     }
 
+    if (showAccountFields) {
+      if (name.trim().length < 2) {
+        setError('Please enter your full name.');
+        return;
+      }
+      if (password.length < 8) {
+        setError('Password must be at least 8 characters long.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
-      if (status?.requiresSetup) {
-        if (name.trim().length < 2) {
-          setError('Please enter the administrator full name.');
-          setSubmitting(false);
-          return;
-        }
-        if (password.length < 8) {
-          setError('Password must be at least 8 characters long.');
-          setSubmitting(false);
-          return;
-        }
-        if (password !== confirmPassword) {
-          setError('Passwords do not match.');
-          setSubmitting(false);
-          return;
-        }
+      if (isSetupMode) {
         const user = await bootstrapAdmin({ name: name.trim(), email: cleanEmail, password });
+        onAuthenticated(user);
+      } else if (isSignupMode) {
+        const user = await signupAccount({
+          name: name.trim(),
+          email: cleanEmail,
+          password,
+          department: department.trim() || undefined,
+        });
         onAuthenticated(user);
       } else {
         const user = await loginWithCredentials(cleanEmail, password);
@@ -112,6 +134,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
     }
   };
 
+  const headingTitle = isSetupMode
+    ? 'Set Up Admin Account'
+    : isSignupMode
+      ? 'Create New Account'
+      : 'Sign In';
+
   return (
     <div className="min-h-dvh w-full bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-3 sm:p-4">
       <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
@@ -121,130 +149,255 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
             {(companyName || 'X').charAt(0)}
           </div>
           <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight mt-3">
-            {status?.requiresSetup ? 'Set Up Admin Account' : 'Sign In'}
+            {headingTitle}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {companyName || 'Xyperis Pvt. Ltd.'} · Billing, CRM & GST Suite
           </p>
         </div>
 
+        {/* Mode Switcher (Login / Sign Up) */}
+        {!isSetupMode && (
+          <div className="px-4 sm:px-6 pt-4">
+            <div
+              role="tablist"
+              aria-label="Authentication mode"
+              className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'login'}
+                onClick={() => switchMode('login')}
+                className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+                  mode === 'login'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                Login
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'signup'}
+                onClick={() => switchMode('signup')}
+                className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+                  mode === 'signup'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                Sign Up
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Body */}
         <div className="p-4 sm:p-6">
-          {loadingStatus ? (
-            <div className="py-10 flex flex-col items-center gap-3 text-slate-500 text-xs">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-              <span>Verifying authorization status...</span>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-              {status?.requiresSetup && (
-                <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 text-[11px] leading-relaxed">
-                  <strong>First-time setup:</strong> Create the primary Super Admin login for your workspace. Once claimed, this setup form locks permanently and requires authorized credentials to sign in.
-                </div>
-              )}
+          <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+            {isSetupMode && (
+              <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 text-[11px] leading-relaxed">
+                <strong>First-time setup:</strong> Create the primary Super Admin login for your workspace. Once claimed, this setup form locks permanently and requires authorized credentials to sign in.
+              </div>
+            )}
 
-              {status?.requiresSetup && (
-                <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    Administrator Name
-                  </label>
+            {isSignupMode && (
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[11px] leading-relaxed">
+                New accounts start with <strong className="text-slate-800 dark:text-white">Sales Executive</strong> access (Dashboard, Clients, Packages & Quotations). A Super Admin can upgrade your role anytime.
+              </div>
+            )}
+
+            {showAccountFields && (
+              <div>
+                <label
+                  htmlFor="auth-name"
+                  className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  {isSetupMode ? 'Administrator Name' : 'Full Name'}
+                </label>
+                <div className="relative">
+                  <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
+                    id="auth-name"
                     type="text"
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     autoComplete="name"
-                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Work Email
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    autoComplete="email"
                     className="w-full pl-9 pr-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                   />
                 </div>
               </div>
+            )}
 
+            <div>
+              <label
+                htmlFor="auth-email"
+                className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                Work Email
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="auth-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                  className="w-full pl-9 pr-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                />
+              </div>
+            </div>
+
+            {isSignupMode && (
               <div>
-                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Password
+                <label
+                  htmlFor="auth-department"
+                  className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Department <span className="text-slate-400 font-normal">(optional)</span>
+                </label>
+                <div className="relative">
+                  <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="auth-department"
+                    type="text"
+                    value={department}
+                    onChange={(e) => setDepartment(e.target.value)}
+                    autoComplete="organization-title"
+                    className="w-full pl-9 pr-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="auth-password"
+                className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="auth-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={showAccountFields ? 'Minimum 8 characters' : 'Enter your password'}
+                  autoComplete={showAccountFields ? 'new-password' : 'current-password'}
+                  className="w-full pl-9 pr-9 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {showAccountFields && (
+              <div>
+                <label
+                  htmlFor="auth-confirm-password"
+                  className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Confirm Password
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={status?.requiresSetup ? 'Minimum 8 characters' : 'Enter your password'}
-                    autoComplete={status?.requiresSetup ? 'new-password' : 'current-password'}
-                    className="w-full pl-9 pr-9 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {status?.requiresSetup && (
-                <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    Confirm Password
-                  </label>
-                  <input
+                    id="auth-confirm-password"
                     type={showPassword ? 'text' : 'password'}
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
                     autoComplete="new-password"
-                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                    className="w-full pl-9 pr-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                   />
                 </div>
-              )}
+              </div>
+            )}
 
-              {error && (
-                <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-[11px]">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                  <span>{error}</span>
-                </div>
-              )}
+            {error && (
+              <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-[11px]">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-60 rounded-lg shadow-xs transition-colors flex items-center justify-center gap-2"
-              >
-                {submitting ? (
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-60 rounded-lg shadow-xs transition-colors flex items-center justify-center gap-2"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>
+                    {isSetupMode
+                      ? 'Creating Admin...'
+                      : isSignupMode
+                        ? 'Creating Account...'
+                        : 'Signing In...'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {isSignupMode ? (
+                    <UserPlus className="w-3.5 h-3.5" />
+                  ) : (
+                    <Shield className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isSetupMode
+                      ? 'Create Admin & Continue'
+                      : isSignupMode
+                        ? 'Create Account'
+                        : 'Sign In Securely'}
+                  </span>
+                </>
+              )}
+            </button>
+
+            {!isSetupMode && (
+              <p className="text-center text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                {mode === 'login' ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>{status?.requiresSetup ? 'Creating Admin...' : 'Signing In...'}</span>
+                    Don&apos;t have an account?{' '}
+                    <button
+                      type="button"
+                      onClick={() => switchMode('signup')}
+                      className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      Create new account
+                    </button>
                   </>
                 ) : (
                   <>
-                    <Shield className="w-3.5 h-3.5" />
-                    <span>{status?.requiresSetup ? 'Create Admin & Continue' : 'Sign In Securely'}</span>
+                    Already have an account?{' '}
+                    <button
+                      type="button"
+                      onClick={() => switchMode('login')}
+                      className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      Sign in
+                    </button>
                   </>
                 )}
-              </button>
-            </form>
-          )}
+              </p>
+            )}
+          </form>
         </div>
 
         <div className="px-4 sm:px-6 py-3.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
@@ -341,6 +494,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError(err instanceof Error ? err.message : 'Failed to create team user.');
     } finally {
       setCreatingUser(false);
+    }
+  };
+
+  const handleRoleChange = async (user: User, nextRole: UserRole) => {
+    setError('');
+    setSuccess('');
+    try {
+      const updated = await updateTeamUserRole(user.id, nextRole);
+      setTeamUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      setSuccess(`Updated ${updated.email} to ${ROLE_LABELS[updated.role]}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update role.');
     }
   };
 
@@ -500,9 +665,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             </p>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
-                              {ROLE_LABELS[usr.role]}
-                            </span>
+                            {isSelf || isEnv ? (
+                              <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
+                                {ROLE_LABELS[usr.role]}
+                              </span>
+                            ) : (
+                              <select
+                                aria-label={`Role for ${usr.email}`}
+                                value={usr.role}
+                                onChange={(e) => void handleRoleChange(usr, e.target.value as UserRole)}
+                                className="text-[10px] px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                              >
+                                <option value="sales_executive">Sales Executive</option>
+                                <option value="finance_manager">Finance Manager</option>
+                                <option value="super_admin">Super Admin</option>
+                              </select>
+                            )}
                             {!isSelf && !isEnv && (
                               <button
                                 type="button"
