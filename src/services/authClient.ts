@@ -9,6 +9,7 @@ import {
   reauthenticateWithCredential,
   EmailAuthProvider,
   updatePassword,
+  sendPasswordResetEmail,
   sendEmailVerification,
   User as FirebaseUser,
 } from 'firebase/auth';
@@ -33,6 +34,10 @@ const MAX_DEPT_LEN = 100;
 const MAX_EMAIL_LEN = 200;
 
 let onUnauthorizedCallback: (() => void) | null = null;
+// Prevents onAuthStateChanged from racing ahead of signupAccount's profile name/department save
+let suppressAuthObserver = false;
+// Deduplicates concurrent ensureUserProfile() calls for the same UID
+const inFlightProfileLoads = new Map<string, Promise<User>>();
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorizedCallback = handler;
@@ -92,6 +97,10 @@ function mapFirebaseAuthError(err: unknown): Error {
       return new Error('Please enter a valid email address.');
     case 'auth/email-already-in-use':
       return new Error('An account with this email already exists. Please sign in instead.');
+    case 'auth/account-exists-with-different-credential':
+      return new Error(
+        'An account already exists with this email using a different sign-in method. Try signing in with email/password or Google.'
+      );
     case 'auth/weak-password':
       return new Error('Password must be at least 6 characters long (8+ recommended).');
     case 'auth/too-many-requests':
@@ -101,14 +110,16 @@ function mapFirebaseAuthError(err: unknown): Error {
     case 'auth/popup-closed-by-user':
       return new Error('Google sign-in window was closed before completing sign-in.');
     case 'auth/popup-blocked':
-      return new Error('Pop-up was blocked by your browser. Please allow pop-ups and try again.');
+      return new Error('Pop-up was blocked by your browser. Please allow pop-ups for this site and try again.');
+    case 'auth/cancelled-popup-request':
+      return new Error('Another sign-in popup is already open. Please finish or close it first.');
     case 'auth/unauthorized-domain':
       return new Error(
         'This domain is not yet authorized in Firebase Console (Authentication → Settings → Authorized domains).'
       );
     case 'auth/operation-not-allowed':
       return new Error(
-        'Email/Password sign-in is not enabled yet in Firebase Console. Click "Continue with Google" below, or enable Email/Password under Firebase Console → Authentication → Sign-in method.'
+        'This sign-in provider is disabled in Firebase Console. Enable it under Authentication → Sign-in method.'
       );
     case 'auth/requires-recent-login':
       return new Error('For security, please sign out and sign in again before changing your password.');
@@ -118,7 +129,7 @@ function mapFirebaseAuthError(err: unknown): Error {
   }
 }
 
-async function ensureUserProfile(
+async function resolveAndSaveUserProfile(
   fbUser: FirebaseUser,
   overrides?: { name?: string; department?: string }
 ): Promise<User> {
@@ -126,6 +137,7 @@ async function ensureUserProfile(
   const profilePath = `users/${uid}`;
   const contactPath = `users/${uid}/private/contact`;
   const email = clampString((fbUser.email || '').toLowerCase(), MAX_EMAIL_LEN);
+  const verifiedPrimary = isVerifiedPrimaryAdmin(fbUser);
 
   const profileRef = doc(db, 'users', uid);
   let snap;
@@ -141,27 +153,38 @@ async function ensureUserProfile(
       role?: UserRole;
       department?: string;
     };
-    const role: UserRole =
+    const storedRole: UserRole =
       data.role === 'super_admin' ||
       data.role === 'finance_manager' ||
       data.role === 'sales_executive'
         ? data.role
-        : isVerifiedPrimaryAdmin(fbUser)
-          ? 'super_admin'
-          : 'sales_executive';
+        : 'sales_executive';
+
+    // Auto-promote verified primary admin if profile was originally created before verification
+    let effectiveRole: UserRole = storedRole;
+    if (verifiedPrimary && storedRole !== 'super_admin') {
+      try {
+        await updateDoc(profileRef, {
+          role: 'super_admin',
+          updatedAt: serverTimestamp(),
+        });
+        effectiveRole = 'super_admin';
+      } catch (err) {
+        console.warn('Could not auto-promote verified primary admin profile:', err);
+        effectiveRole = 'super_admin';
+      }
+    }
 
     return {
       id: uid,
       name: data.name || fbUser.displayName || 'Workspace User',
       email,
-      role: isVerifiedPrimaryAdmin(fbUser) ? 'super_admin' : role,
-      department: data.department || defaultDepartmentForRole(role),
+      role: effectiveRole,
+      department: data.department || defaultDepartmentForRole(effectiveRole),
     };
   }
 
-  const assignedRole: UserRole = isVerifiedPrimaryAdmin(fbUser)
-    ? 'super_admin'
-    : 'sales_executive';
+  const assignedRole: UserRole = verifiedPrimary ? 'super_admin' : 'sales_executive';
   const rawName = overrides?.name || fbUser.displayName || email.split('@')[0] || 'Workspace User';
   const safeName = clampString(rawName, MAX_NAME_LEN) || 'Workspace User';
   const safeDept = clampString(
@@ -201,11 +224,26 @@ async function ensureUserProfile(
   };
 }
 
+function ensureUserProfile(
+  fbUser: FirebaseUser,
+  overrides?: { name?: string; department?: string }
+): Promise<User> {
+  const existing = inFlightProfileLoads.get(fbUser.uid);
+  if (existing) return existing;
+
+  const task = resolveAndSaveUserProfile(fbUser, overrides).finally(() => {
+    inFlightProfileLoads.delete(fbUser.uid);
+  });
+  inFlightProfileLoads.set(fbUser.uid, task);
+  return task;
+}
+
 export function subscribeToAuthState(
   onUser: (user: User | null) => void,
   onReady?: () => void
 ): () => void {
   return onAuthStateChanged(auth, async (fbUser) => {
+    if (suppressAuthObserver) return;
     try {
       if (!fbUser) {
         onUser(null);
@@ -226,8 +264,13 @@ export async function loginWithGoogle(): Promise<User> {
   try {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
-    const credential = await signInWithPopup(auth, provider);
-    return await ensureUserProfile(credential.user);
+    suppressAuthObserver = true;
+    try {
+      const credential = await signInWithPopup(auth, provider);
+      return await ensureUserProfile(credential.user);
+    } finally {
+      suppressAuthObserver = false;
+    }
   } catch (err) {
     if (err instanceof Error && err.message.startsWith('{"error":')) {
       throw err;
@@ -239,8 +282,13 @@ export async function loginWithGoogle(): Promise<User> {
 export async function loginWithCredentials(email: string, password: string): Promise<User> {
   try {
     const cleanEmail = email.trim().toLowerCase();
-    const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
-    return await ensureUserProfile(credential.user);
+    suppressAuthObserver = true;
+    try {
+      const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      return await ensureUserProfile(credential.user);
+    } finally {
+      suppressAuthObserver = false;
+    }
   } catch (err) {
     if (err instanceof Error && err.message.startsWith('{"error":')) {
       throw err;
@@ -267,19 +315,37 @@ export async function signupAccount(params: {
       throw new Error('Password must be at least 8 characters long.');
     }
 
-    const credential = await createUserWithEmailAndPassword(auth, cleanEmail, params.password);
-    await updateProfile(credential.user, { displayName: cleanName });
-    // Send verification email quietly so primary admin email verification can complete if needed
-    void sendEmailVerification(credential.user).catch(() => {});
+    // Hold observer until displayName and Firestore profile are saved atomically
+    suppressAuthObserver = true;
+    try {
+      const credential = await createUserWithEmailAndPassword(auth, cleanEmail, params.password);
+      await updateProfile(credential.user, { displayName: cleanName });
+      // Send verification email quietly so primary admin email verification can complete
+      void sendEmailVerification(credential.user).catch(() => {});
 
-    return await ensureUserProfile(credential.user, {
-      name: cleanName,
-      department: cleanDept || undefined,
-    });
+      return await ensureUserProfile(credential.user, {
+        name: cleanName,
+        department: cleanDept || undefined,
+      });
+    } finally {
+      suppressAuthObserver = false;
+    }
   } catch (err) {
     if (err instanceof Error && err.message.startsWith('{"error":')) {
       throw err;
     }
+    throw mapFirebaseAuthError(err);
+  }
+}
+
+export async function sendPasswordReset(email: string): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new Error('Enter your work email address first to receive a password reset link.');
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+  } catch (err) {
     throw mapFirebaseAuthError(err);
   }
 }
