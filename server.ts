@@ -456,7 +456,62 @@ async function startServer() {
 
   type AuthedRequest = express.Request & { authUser?: PublicUser; authToken?: TokenPayload };
 
-  function requireAuth(
+  let cachedFirebaseApiKey: string | null = null;
+  function getFirebaseApiKey(): string | null {
+    if (cachedFirebaseApiKey !== null) return cachedFirebaseApiKey || null;
+    try {
+      const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+      if (!fs.existsSync(cfgPath)) {
+        cachedFirebaseApiKey = '';
+        return null;
+      }
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { apiKey?: string };
+      cachedFirebaseApiKey = typeof cfg.apiKey === 'string' ? cfg.apiKey.trim() : '';
+      return cachedFirebaseApiKey || null;
+    } catch {
+      cachedFirebaseApiKey = '';
+      return null;
+    }
+  }
+
+  async function verifyFirebaseIdToken(idToken: string): Promise<PublicUser | null> {
+    const apiKey = getFirebaseApiKey();
+    if (!apiKey) return null;
+    try {
+      const resp = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        }
+      );
+      if (!resp.ok) return null;
+      const data = (await resp.json()) as {
+        users?: Array<{
+          localId?: string;
+          email?: string;
+          emailVerified?: boolean;
+          displayName?: string;
+        }>;
+      };
+      const fbUser = data.users?.[0];
+      if (!fbUser || !fbUser.localId) return null;
+      const email = (fbUser.email || '').trim().toLowerCase();
+      const isPrimary = Boolean(fbUser.emailVerified) && email === PRIMARY_ADMIN_EMAIL;
+      return {
+        id: fbUser.localId,
+        name: fbUser.displayName || email.split('@')[0] || 'Workspace User',
+        email,
+        role: isPrimary ? 'super_admin' : 'sales_executive',
+        department: isPrimary ? 'Executive / Founder' : 'Client Partnerships & Sales',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function requireAuth(
     req: AuthedRequest,
     res: express.Response,
     next: express.NextFunction
@@ -466,18 +521,23 @@ async function startServer() {
       return res.status(401).json({ error: 'Authentication required. Please sign in.' });
     }
     const payload = verifyToken(token);
-    if (!payload) {
-      return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    if (payload) {
+      req.authUser = {
+        id: payload.sub,
+        name: payload.name,
+        email: payload.email,
+        role: payload.role,
+        department: payload.department,
+      };
+      req.authToken = payload;
+      return next();
     }
-    req.authUser = {
-      id: payload.sub,
-      name: payload.name,
-      email: payload.email,
-      role: payload.role,
-      department: payload.department,
-    };
-    req.authToken = payload;
-    return next();
+    const fbUser = await verifyFirebaseIdToken(token);
+    if (fbUser) {
+      req.authUser = fbUser;
+      return next();
+    }
+    return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
   }
 
   function requireRole(...allowedRoles: UserRole[]) {

@@ -1,0 +1,167 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Security Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isPrimaryAdmin() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'xyperistech@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin() || (
+        isSignedIn()
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'super_admin'
+      );
+    }
+
+    function isValidRole(role) {
+      return role in ['super_admin', 'finance_manager', 'sales_executive'];
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfileFields(data) {
+      return data.keys().hasAll(['uid', 'name', 'role', 'department', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'role', 'department', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.role is string && isValidRole(data.role)
+        && data.department is string && data.department.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfileCreate(data, userId) {
+      return isValidUserProfileFields(data)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserProfileUpdate(data, prev) {
+      return isValidUserProfileFields(data)
+        && data.uid == prev.uid
+        && data.createdAt == prev.createdAt
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPrivateContactFields(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateContactCreate(data, userId) {
+      return isValidPrivateContactFields(data)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPrivateContactUpdate(data, prev) {
+      return isValidPrivateContactFields(data)
+        && data.uid == prev.uid
+        && data.createdAt == prev.createdAt
+        && data.updatedAt == request.time;
+    }
+
+    // ---- Non-PII User Profiles & RBAC Roles ----
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfileCreate(incoming(), userId)
+        && isOwner(userId)
+        && (
+          (isPrimaryAdmin() && incoming().role == 'super_admin')
+          || (!isPrimaryAdmin() && incoming().role == 'sales_executive')
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfileUpdate(incoming(), existing())
+        && (
+          // Action 1: Owner edits own non-privileged profile details
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'updatedAt']))
+          // Action 2: Verified Super Admin manages workspace roles & details
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'role', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(userId)
+        && isAdmin()
+        && request.auth.uid != userId;
+
+      // ---- Isolated PII Subcollection (email) ----
+      match /private/{docId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && docId == 'contact'
+          && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin();
+
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && docId == 'contact'
+          && isValidPrivateContactCreate(incoming(), userId)
+          && request.auth.token.email is string
+          && incoming().email.lower() == request.auth.token.email.lower()
+          && isOwner(userId)
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && docId == 'contact'
+          && isValidPrivateContactUpdate(incoming(), existing())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
+          && request.auth.token.email is string
+          && incoming().email.lower() == request.auth.token.email.lower()
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isSignedIn()
+          && isValidId(userId)
+          && docId == 'contact'
+          && isAdmin()
+          && request.auth.uid != userId;
+      }
+    }
+  }
+}

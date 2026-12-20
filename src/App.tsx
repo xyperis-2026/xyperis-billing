@@ -35,7 +35,58 @@ const PackageManagement = lazy(() =>
 import { CompanyProfile, Client, Invoice, Quotation, User, ServicePackage } from './types';
 import { StorageService } from './services/storage';
 import { downloadFile } from './services/gstExport';
-import { logoutSession, setUnauthorizedHandler } from './services/authClient';
+import { logoutSession, setUnauthorizedHandler, subscribeToAuthState } from './services/authClient';
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    let message = 'Something went wrong while loading this view.';
+    try {
+      const parsed = JSON.parse(error.message) as { error?: string };
+      if (parsed && typeof parsed.error === 'string') {
+        message = parsed.error;
+      }
+    } catch {
+      if (error.message) message = error.message;
+    }
+    return { hasError: true, message };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('Application ErrorBoundary caught:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-dvh w-full bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 text-center space-y-3 shadow-sm">
+            <h1 className="text-base font-bold text-slate-900 dark:text-white">
+              Unable to complete request
+            </h1>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {this.state.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 rounded-lg"
+            >
+              Try Again
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const TabLoadingFallback = () => (
   <div className="w-full py-16 flex flex-col items-center justify-center gap-2.5 text-slate-400">
@@ -81,7 +132,7 @@ export default function App() {
   // Account & Team Authorization modal
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
 
-  // Clear stale browser-cached user records and kick back to login on 401
+  // Sync Firebase Auth state and clear stale local user cache
   useEffect(() => {
     try {
       localStorage.removeItem('xyperis_current_user');
@@ -92,7 +143,13 @@ export default function App() {
       setCurrentUser(null);
       setIsAuthModalOpen(false);
     });
-    return () => setUnauthorizedHandler(null);
+    const unsubscribe = subscribeToAuthState((user) => {
+      setCurrentUser(user);
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+      unsubscribe();
+    };
   }, []);
 
   // Prefetch Dashboard chunk silently on idle so post-login render is instant
@@ -341,13 +398,15 @@ export default function App() {
   // Enforce login authorization gate when not authenticated
   if (!currentUser) {
     return (
-      <AuthGate
-        companyName={company.name || 'Xyperis Pvt. Ltd.'}
-        onAuthenticated={(usr) => {
-          setCurrentUser(usr);
-          setActiveTab('dashboard');
-        }}
-      />
+      <AppErrorBoundary>
+        <AuthGate
+          companyName={company.name || 'Xyperis Pvt. Ltd.'}
+          onAuthenticated={(usr) => {
+            setCurrentUser(usr);
+            setActiveTab('dashboard');
+          }}
+        />
+      </AppErrorBoundary>
     );
   }
 
@@ -355,6 +414,7 @@ export default function App() {
   const canAccess = (tab: ActiveTab) => allowedTabs.includes(tab);
 
   return (
+    <AppErrorBoundary>
     <div className="flex h-dvh w-full overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased font-sans transition-colors">
       {/* Primary Sidebar */}
       <Sidebar
@@ -503,5 +563,6 @@ export default function App() {
         />
       )}
     </div>
+    </AppErrorBoundary>
   );
 }

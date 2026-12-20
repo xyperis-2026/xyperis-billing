@@ -19,14 +19,13 @@ import {
 } from 'lucide-react';
 import { User, UserRole } from '../../types';
 import {
-  AuthStatus,
-  getAuthStatus,
-  bootstrapAdmin,
+  PRIMARY_ADMIN_EMAIL,
+  loginWithGoogle,
   loginWithCredentials,
   signupAccount,
+  isPasswordProviderUser,
   changeMyPassword,
   listTeamUsers,
-  createTeamUser,
   updateTeamUserRole,
   deleteTeamUser,
 } from '../../services/authClient';
@@ -42,8 +41,28 @@ const ROLE_LABELS: Record<UserRole, string> = {
   sales_executive: 'Sales Executive',
 };
 
+const GoogleIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+    <path
+      fill="#4285F4"
+      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+    />
+    <path
+      fill="#34A853"
+      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+    />
+    <path
+      fill="#EA4335"
+      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+    />
+  </svg>
+);
+
 export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated }) => {
-  const [status, setStatus] = useState<AuthStatus | null>(null);
   const [mode, setMode] = useState<'login' | 'signup'>('login');
 
   const [name, setName] = useState('');
@@ -54,36 +73,29 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
   const [showPassword, setShowPassword] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const s = await getAuthStatus();
-        if (!active) return;
-        setStatus(s);
-      } catch (err) {
-        if (!active) return;
-        console.warn('Auth status check failed:', err);
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const requiresSetup = Boolean(status?.requiresSetup);
-  const isSetupMode = requiresSetup && mode === 'login';
   const isSignupMode = mode === 'signup';
-  const showAccountFields = isSetupMode || isSignupMode;
 
   const switchMode = (nextMode: 'login' | 'signup') => {
     setMode(nextMode);
     setError('');
     setPassword('');
     setConfirmPassword('');
+  };
+
+  const handleGoogleLogin = async () => {
+    setError('');
+    setGoogleLoading(true);
+    try {
+      const user = await loginWithGoogle();
+      onAuthenticated(user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google sign-in failed. Please try again.');
+    } finally {
+      setGoogleLoading(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -96,7 +108,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
       return;
     }
 
-    if (showAccountFields) {
+    if (isSignupMode) {
       if (name.trim().length < 2) {
         setError('Please enter your full name.');
         return;
@@ -113,10 +125,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
 
     setSubmitting(true);
     try {
-      if (isSetupMode) {
-        const user = await bootstrapAdmin({ name: name.trim(), email: cleanEmail, password });
-        onAuthenticated(user);
-      } else if (isSignupMode) {
+      if (isSignupMode) {
         const user = await signupAccount({
           name: name.trim(),
           email: cleanEmail,
@@ -135,12 +144,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
     }
   };
 
-  const headingTitle = isSetupMode
-    ? 'Set Up Admin Account'
-    : isSignupMode
-      ? 'Create New Account'
-      : 'Sign In';
-
   return (
     <div className="min-h-dvh w-full bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-3 sm:p-4">
       <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
@@ -150,14 +153,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
             {(companyName || 'X').charAt(0)}
           </div>
           <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight mt-3">
-            {headingTitle}
+            {isSignupMode ? 'Create New Account' : 'Sign In'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {companyName || 'Xyperis Pvt. Ltd.'} · Billing, CRM & GST Suite
           </p>
         </div>
 
-        {/* Mode Switcher (Login / Admin Setup | Sign Up) */}
+        {/* Mode Switcher (Login | Sign Up) */}
         <div className="px-4 sm:px-6 pt-4">
           <div
             role="tablist"
@@ -175,7 +178,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
                   : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              {requiresSetup ? 'Admin Setup' : 'Login'}
+              Login
             </button>
             <button
               type="button"
@@ -194,27 +197,43 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-6">
-          <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-            {isSetupMode && (
-              <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 text-[11px] leading-relaxed">
-                <strong>First-time setup:</strong> Create the primary Super Admin login for your workspace. Once claimed, this setup form locks permanently and requires authorized credentials to sign in.
-              </div>
+        <div className="p-4 sm:p-6 space-y-4">
+          {/* Google Sign-In (works immediately on all deployments) */}
+          <button
+            type="button"
+            onClick={() => void handleGoogleLogin()}
+            disabled={googleLoading || submitting}
+            className="w-full py-2.5 px-4 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/70 border border-slate-300 dark:border-slate-700 disabled:opacity-60 rounded-lg shadow-2xs transition-colors flex items-center justify-center gap-2.5"
+          >
+            {googleLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+            ) : (
+              <GoogleIcon className="w-4 h-4 shrink-0" />
             )}
+            <span>{googleLoading ? 'Connecting Google...' : 'Continue with Google'}</span>
+          </button>
 
+          <div className="relative flex items-center justify-center">
+            <div className="w-full border-t border-slate-200 dark:border-slate-800" />
+            <span className="bg-white dark:bg-slate-900 px-3 text-[10px] uppercase tracking-wider text-slate-400 shrink-0 absolute">
+              Or use email
+            </span>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4 text-xs pt-1">
             {isSignupMode && (
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[11px] leading-relaxed">
                 New accounts start with <strong className="text-slate-800 dark:text-white">Sales Executive</strong> access (Dashboard, Clients, Packages & Quotations). A Super Admin can upgrade your role anytime.
               </div>
             )}
 
-            {showAccountFields && (
+            {isSignupMode && (
               <div>
                 <label
                   htmlFor="auth-name"
                   className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5"
                 >
-                  {isSetupMode ? 'Administrator Name' : 'Full Name'}
+                  Full Name
                 </label>
                 <div className="relative">
                   <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -289,8 +308,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={showAccountFields ? 'Minimum 8 characters' : 'Enter your password'}
-                  autoComplete={showAccountFields ? 'new-password' : 'current-password'}
+                  placeholder={isSignupMode ? 'Minimum 8 characters' : 'Enter your password'}
+                  autoComplete={isSignupMode ? 'new-password' : 'current-password'}
                   className="w-full pl-9 pr-9 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                 />
                 <button
@@ -304,7 +323,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
               </div>
             </div>
 
-            {showAccountFields && (
+            {isSignupMode && (
               <div>
                 <label
                   htmlFor="auth-confirm-password"
@@ -329,7 +348,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
             )}
 
             {error && (
-              <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-[11px]">
+              <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-[11px] leading-relaxed">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>{error}</span>
               </div>
@@ -337,19 +356,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || googleLoading}
               className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-60 rounded-lg shadow-xs transition-colors flex items-center justify-center gap-2"
             >
               {submitting ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>
-                    {isSetupMode
-                      ? 'Creating Admin...'
-                      : isSignupMode
-                        ? 'Creating Account...'
-                        : 'Signing In...'}
-                  </span>
+                  <span>{isSignupMode ? 'Creating Account...' : 'Signing In...'}</span>
                 </>
               ) : (
                 <>
@@ -358,13 +371,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
                   ) : (
                     <Shield className="w-3.5 h-3.5" />
                   )}
-                  <span>
-                    {isSetupMode
-                      ? 'Create Admin & Continue'
-                      : isSignupMode
-                        ? 'Create Account'
-                        : 'Sign In Securely'}
-                  </span>
+                  <span>{isSignupMode ? 'Create Account' : 'Sign In Securely'}</span>
                 </>
               )}
             </button>
@@ -383,13 +390,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
                 </>
               ) : (
                 <>
-                  {requiresSetup ? 'Setting up the workspace? ' : 'Already have an account? '}
+                  Already have an account?{' '}
                   <button
                     type="button"
                     onClick={() => switchMode('login')}
                     className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                   >
-                    {requiresSetup ? 'Admin setup' : 'Sign in'}
+                    Sign in
                   </button>
                 </>
               )}
@@ -398,7 +405,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
         </div>
 
         <div className="px-4 sm:px-6 py-3.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
-          <span>Server-verified role access</span>
+          <span>Cloud-verified role access</span>
           <span className="font-mono">Xyperis Pvt. Ltd.</span>
         </div>
       </div>
@@ -427,11 +434,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // Team management state (super_admin only)
   const [teamUsers, setTeamUsers] = useState<User[]>([]);
   const [loadingTeam, setLoadingTeam] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newEmail, setNewEmail] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [newRole, setNewRole] = useState<UserRole>('finance_manager');
-  const [creatingUser, setCreatingUser] = useState(false);
 
   // Change password state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -466,41 +468,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setSuccess('');
-    if (newPassword.length < 8) {
-      setError('Temporary password must be at least 8 characters long.');
-      return;
-    }
-    setCreatingUser(true);
-    try {
-      const created = await createTeamUser({
-        name: newName.trim(),
-        email: newEmail.trim().toLowerCase(),
-        password: newPassword,
-        role: newRole,
-      });
-      setTeamUsers((prev) => [...prev, created]);
-      setNewName('');
-      setNewEmail('');
-      setNewPassword('');
-      setSuccess(`Created ${ROLE_LABELS[created.role]} account for ${created.email}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create team user.');
-    } finally {
-      setCreatingUser(false);
-    }
-  };
-
   const handleRoleChange = async (user: User, nextRole: UserRole) => {
     setError('');
     setSuccess('');
     try {
       const updated = await updateTeamUserRole(user.id, nextRole);
       setTeamUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-      setSuccess(`Updated ${updated.email} to ${ROLE_LABELS[updated.role]}.`);
+      setSuccess(`Updated ${updated.name} to ${ROLE_LABELS[updated.role]}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update role.');
     }
@@ -512,7 +486,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       await deleteTeamUser(user.id);
       setTeamUsers((prev) => prev.filter((u) => u.id !== user.id));
-      setSuccess(`Removed access for ${user.email}.`);
+      setSuccess(`Removed access for ${user.name}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove user.');
     }
@@ -543,6 +517,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setChangingPassword(false);
     }
   };
+
+  const canChangePassword = isPasswordProviderUser();
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs">
@@ -604,7 +580,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             }`}
           >
             <KeyRound className="w-3.5 h-3.5" />
-            My Password
+            My Account
           </button>
         </div>
 
@@ -626,7 +602,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           {activeTab === 'team' && isSuperAdmin && (
             <div className="space-y-4">
-              {/* Existing users */}
               <div className="space-y-2">
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                   Authorized Team Members
@@ -636,11 +611,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>Loading accounts...</span>
                   </div>
+                ) : teamUsers.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">No team profiles found yet.</p>
                 ) : (
                   <div className="space-y-2">
                     {teamUsers.map((usr) => {
                       const isSelf = usr.id === currentUser.id;
-                      const isEnv = usr.id === 'usr_env_admin';
+                      const isPrimary =
+                        usr.email.trim().toLowerCase() === PRIMARY_ADMIN_EMAIL;
                       return (
                         <div
                           key={usr.id}
@@ -658,19 +636,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                               )}
                             </div>
                             <p className="text-[10px] text-slate-500 font-mono truncate">
-                              {usr.email}
+                              {usr.email || usr.department}
                             </p>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            {isSelf || isEnv ? (
+                            {isSelf || isPrimary ? (
                               <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
                                 {ROLE_LABELS[usr.role]}
                               </span>
                             ) : (
                               <select
-                                aria-label={`Role for ${usr.email}`}
+                                aria-label={`Role for ${usr.name}`}
                                 value={usr.role}
-                                onChange={(e) => void handleRoleChange(usr, e.target.value as UserRole)}
+                                onChange={(e) =>
+                                  void handleRoleChange(usr, e.target.value as UserRole)
+                                }
                                 className="text-[10px] px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                               >
                                 <option value="sales_executive">Sales Executive</option>
@@ -678,7 +658,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                                 <option value="super_admin">Super Admin</option>
                               </select>
                             )}
-                            {!isSelf && !isEnv && (
+                            {!isSelf && !isPrimary && (
                               <button
                                 type="button"
                                 onClick={() => void handleRemoveUser(usr)}
@@ -696,63 +676,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 )}
               </div>
 
-              {/* Add user form */}
-              <form
-                onSubmit={handleCreateUser}
-                className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3"
-              >
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <UserPlus className="w-3 h-3" />
-                  Add Authorized User
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <input
-                    type="text"
-                    required
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    placeholder="Full name"
-                    className="px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                  />
-                  <input
-                    type="email"
-                    required
-                    value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                    placeholder="Work email"
-                    className="px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                  />
-                  <input
-                    type="password"
-                    required
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Password (8+ chars)"
-                    className="px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                  />
-                  <select
-                    value={newRole}
-                    onChange={(e) => setNewRole(e.target.value as UserRole)}
-                    className="px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                  >
-                    <option value="finance_manager">Finance Manager (Invoices & GST)</option>
-                    <option value="sales_executive">Sales Executive (Quotes & CRM)</option>
-                    <option value="super_admin">Super Admin (Full Access)</option>
-                  </select>
-                </div>
-                <button
-                  type="submit"
-                  disabled={creatingUser}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5"
-                >
-                  {creatingUser ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <UserPlus className="w-3.5 h-3.5" />
-                  )}
-                  Create User Login
-                </button>
-              </form>
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                Ask new team members to sign in with Google or create an account on the Sign Up tab. They will appear above with <strong>Sales Executive</strong> access, and you can upgrade their role anytime.
+              </div>
             </div>
           )}
 
@@ -762,13 +688,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <p className="font-semibold text-slate-900 dark:text-white">{currentUser.name}</p>
                 <p className="text-[11px] font-mono text-slate-500">{currentUser.email}</p>
                 <p className="text-[11px] text-slate-500">
-                  Role: <span className="font-medium text-slate-700 dark:text-slate-200">{ROLE_LABELS[currentUser.role]}</span> · {currentUser.department}
+                  Role:{' '}
+                  <span className="font-medium text-slate-700 dark:text-slate-200">
+                    {ROLE_LABELS[currentUser.role]}
+                  </span>{' '}
+                  · {currentUser.department}
                 </p>
               </div>
 
-              {currentUser.id === 'usr_env_admin' ? (
+              {!canChangePassword ? (
                 <p className="text-[11px] text-slate-500">
-                  This administrator password is managed through server environment secrets (<code>ADMIN_PASSWORD</code>).
+                  You signed in with Google. Password and 2-step verification are managed securely in your Google Account.
                 </p>
               ) : (
                 <form onSubmit={handlePasswordChange} className="space-y-3">
