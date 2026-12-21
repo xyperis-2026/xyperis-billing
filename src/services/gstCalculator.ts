@@ -1,22 +1,179 @@
-import { LineItem, CalculatedItem, Invoice } from '../types';
+import { LineItem, CalculatedItem, Invoice, InvoiceStatus, TaxMode } from '../types';
 
 /**
- * Calculates item totals, handling intra-state vs inter-state GST or non-GST
+ * Returns the Indian Financial Year label (Apr–Mar), e.g., "2026-27".
+ */
+export function getIndianFinancialYear(dateStr?: string): string {
+  const date = dateStr ? new Date(dateStr) : new Date();
+  const validDate = isNaN(date.getTime()) ? new Date() : date;
+  const year = validDate.getFullYear();
+  const month = validDate.getMonth(); // 0 = Jan, 3 = Apr
+  const startYear = month >= 3 ? year : year - 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, '0');
+  return `${startYear}-${endShort}`;
+}
+
+/**
+ * Extracts a clean prefix code (e.g., "XP" from "XP/", "XP-2026-", or "XP").
+ */
+export function normalizeInvoicePrefix(rawPrefix?: string): string {
+  const trimmed = (rawPrefix || 'XP').trim().toUpperCase();
+  if (!trimmed) return 'XP';
+  const cleaned = trimmed.replace(/[/-]\d{4}(?:-\d{2,4})?[/-]?$/i, '').replace(/[/-]+$/, '');
+  return cleaned || 'XP';
+}
+
+/**
+ * Generates a unique, auto-incremented invoice number in format PREFIX/FY/001 (e.g. XP/2026-27/001).
+ * Scans the maximum existing numeric suffix for that prefix+FY so deletions never cause duplicates.
+ */
+export function generateNextInvoiceNumber(
+  existingInvoices: Pick<Invoice, 'invoiceNumber'>[],
+  dateStr?: string,
+  rawPrefix?: string
+): string {
+  const prefix = normalizeInvoicePrefix(rawPrefix);
+  const fy = getIndianFinancialYear(dateStr);
+  const base = `${prefix}/${fy}/`;
+  const existingSet = new Set(existingInvoices.map((inv) => inv.invoiceNumber.trim().toUpperCase()));
+
+  let maxNum = 0;
+  for (const inv of existingInvoices) {
+    const numStr = inv.invoiceNumber.trim().toUpperCase();
+    if (numStr.startsWith(base)) {
+      const tail = numStr.slice(base.length);
+      const parsed = parseInt(tail, 10);
+      if (!isNaN(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  }
+
+  let nextNum = maxNum + 1;
+  let candidate = `${base}${String(nextNum).padStart(3, '0')}`;
+  while (existingSet.has(candidate.toUpperCase())) {
+    nextNum += 1;
+    candidate = `${base}${String(nextNum).padStart(3, '0')}`;
+  }
+  return candidate;
+}
+
+/**
+ * Generates a unique Payment Receipt number in format RCP/FY/001.
+ */
+export function generateNextReceiptNumber(
+  existingInvoices: Pick<Invoice, 'payments'>[],
+  dateStr?: string
+): string {
+  const fy = getIndianFinancialYear(dateStr);
+  const base = `RCP/${fy}/`;
+  let maxNum = 0;
+  const used = new Set<string>();
+
+  for (const inv of existingInvoices) {
+    for (const p of inv.payments || []) {
+      const r = (p.receiptNumber || '').trim().toUpperCase();
+      if (!r) continue;
+      used.add(r);
+      if (r.startsWith(base)) {
+        const parsed = parseInt(r.slice(base.length), 10);
+        if (!isNaN(parsed) && parsed > maxNum) {
+          maxNum = parsed;
+        }
+      }
+    }
+  }
+
+  let next = maxNum + 1;
+  let candidate = `${base}${String(next).padStart(3, '0')}`;
+  while (used.has(candidate)) {
+    next += 1;
+    candidate = `${base}${String(next).padStart(3, '0')}`;
+  }
+  return candidate;
+}
+
+/**
+ * Sums all recorded payments on an invoice.
+ */
+export function getInvoicePaidAmount(invoice: Pick<Invoice, 'payments'>): number {
+  const total = (invoice.payments || []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  return Math.round(total * 100) / 100;
+}
+
+/**
+ * Computes accurate remaining balance on an invoice.
+ */
+export function getInvoiceBalanceDue(invoice: Pick<Invoice, 'grandTotal' | 'payments'>): number {
+  const paid = getInvoicePaidAmount(invoice);
+  return Math.max(0, Math.round(((Number(invoice.grandTotal) || 0) - paid) * 100) / 100);
+}
+
+/**
+ * Derives invoice status strictly from recorded payments, draft/cancelled flags, and due date.
+ * Never marks an invoice as paid without recorded payments.
+ */
+export function deriveInvoiceStatus(
+  invoice: Pick<Invoice, 'status' | 'grandTotal' | 'payments' | 'dueDate'>
+): Exclude<InvoiceStatus, 'pending'> {
+  if (invoice.status === 'draft') return 'draft';
+  if (invoice.status === 'cancelled') return 'cancelled';
+
+  const grandTotal = Number(invoice.grandTotal) || 0;
+  const paid = getInvoicePaidAmount(invoice);
+
+  if (grandTotal > 0 && paid >= grandTotal - 0.01) {
+    return 'paid';
+  }
+  if (paid > 0) {
+    return 'partially_paid';
+  }
+
+  const today = new Date().toISOString().split('T')[0];
+  if (invoice.dueDate && invoice.dueDate < today) {
+    return 'overdue';
+  }
+
+  return 'unpaid';
+}
+
+/**
+ * Resolves effective split mode (intra-state vs inter-state vs non-gst) given TaxMode and state codes.
+ */
+export function resolveSupplyType(
+  taxMode: TaxMode | undefined,
+  isGstEnabled: boolean,
+  companyStateCode: string,
+  clientStateCode: string
+): 'intra-state' | 'inter-state' | 'non-gst' {
+  if (taxMode === 'none' || !isGstEnabled) return 'non-gst';
+  if (taxMode === 'cgst_sgst') return 'intra-state';
+  if (taxMode === 'igst') return 'inter-state';
+  const cCode = (companyStateCode || '').trim();
+  const clCode = (clientStateCode || '').trim();
+  return cCode && clCode && cCode === clCode ? 'intra-state' : 'inter-state';
+}
+
+/**
+ * Calculates a single line item supporting configurable taxMode & place of supply.
  */
 export function calculateLineItem(
   item: LineItem,
   isGstEnabled: boolean,
   companyStateCode: string,
-  clientStateCode: string
+  clientStateCode: string,
+  taxMode?: TaxMode
 ): CalculatedItem {
-  const quantity = Number(item.quantity) || 0;
-  const unitPrice = Number(item.unitPrice) || 0;
-  const discountPercent = Number(item.discountPercent) || 0;
+  const quantity = Math.max(0, Number(item.quantity) || 0);
+  const unitPrice = Math.max(0, Number(item.unitPrice) || 0);
+  const discountPercent = Math.min(100, Math.max(0, Number(item.discountPercent) || 0));
   const rawSubtotal = quantity * unitPrice;
   const discountAmount = (rawSubtotal * discountPercent) / 100;
-  const taxableAmount = Math.max(0, rawSubtotal - discountAmount);
+  const taxableAmount = Math.max(0, Math.round((rawSubtotal - discountAmount) * 100) / 100);
 
-  if (!isGstEnabled) {
+  const supplyType = resolveSupplyType(taxMode, isGstEnabled, companyStateCode, clientStateCode);
+
+  if (supplyType === 'non-gst') {
     return {
       ...item,
       taxableAmount,
@@ -30,9 +187,7 @@ export function calculateLineItem(
     };
   }
 
-  const taxRate = Number(item.taxRate) || 0;
-  const isIntraState = companyStateCode.trim() === clientStateCode.trim();
-
+  const taxRate = Math.max(0, Number(item.taxRate) || 0);
   let cgstRate = 0;
   let cgstAmount = 0;
   let sgstRate = 0;
@@ -40,18 +195,17 @@ export function calculateLineItem(
   let igstRate = 0;
   let igstAmount = 0;
 
-  if (isIntraState) {
+  if (supplyType === 'intra-state') {
     cgstRate = taxRate / 2;
     sgstRate = taxRate / 2;
-    cgstAmount = (taxableAmount * cgstRate) / 100;
-    sgstAmount = (taxableAmount * sgstRate) / 100;
+    cgstAmount = Math.round(((taxableAmount * cgstRate) / 100) * 100) / 100;
+    sgstAmount = Math.round(((taxableAmount * sgstRate) / 100) * 100) / 100;
   } else {
     igstRate = taxRate;
-    igstAmount = (taxableAmount * igstRate) / 100;
+    igstAmount = Math.round(((taxableAmount * igstRate) / 100) * 100) / 100;
   }
 
-  const totalTax = cgstAmount + sgstAmount + igstAmount;
-  const totalAmount = taxableAmount + totalTax;
+  const totalAmount = Math.round((taxableAmount + cgstAmount + sgstAmount + igstAmount) * 100) / 100;
 
   return {
     ...item,
@@ -66,8 +220,97 @@ export function calculateLineItem(
   };
 }
 
+export interface ComputeTotalsOptions {
+  items: LineItem[];
+  isGstEnabled: boolean;
+  taxMode?: TaxMode;
+  companyStateCode: string;
+  clientStateCode: string;
+  overallDiscount?: number;
+  overallDiscountType?: 'flat' | 'percent';
+  additionalCharges?: number;
+}
+
 /**
- * Aggregates all line items to calculate invoice totals
+ * Full invoice totals engine supporting TaxMode, overall discount, additional charges, and exact GST split.
+ */
+export function computeInvoiceFinancials(opts: ComputeTotalsOptions) {
+  const {
+    items,
+    isGstEnabled,
+    taxMode,
+    companyStateCode,
+    clientStateCode,
+    overallDiscount = 0,
+    overallDiscountType = 'flat',
+    additionalCharges = 0,
+  } = opts;
+
+  const supplyType = resolveSupplyType(taxMode, isGstEnabled, companyStateCode, clientStateCode);
+  const effectiveGst = supplyType !== 'non-gst';
+
+  const calculatedItems = items.map((it) =>
+    calculateLineItem(it, effectiveGst, companyStateCode, clientStateCode, taxMode)
+  );
+
+  let subtotal = 0;
+  let lineDiscount = 0;
+  let preOverallTaxable = 0;
+  let rawCgst = 0;
+  let rawSgst = 0;
+  let rawIgst = 0;
+
+  for (const it of calculatedItems) {
+    const qty = Math.max(0, Number(it.quantity) || 0);
+    const price = Math.max(0, Number(it.unitPrice) || 0);
+    const discPct = Math.min(100, Math.max(0, Number(it.discountPercent) || 0));
+    const rawTotal = qty * price;
+    subtotal += rawTotal;
+    lineDiscount += (rawTotal * discPct) / 100;
+    preOverallTaxable += it.taxableAmount;
+    rawCgst += it.cgstAmount;
+    rawSgst += it.sgstAmount;
+    rawIgst += it.igstAmount;
+  }
+
+  const safeOverallInput = Math.max(0, Number(overallDiscount) || 0);
+  const overallDiscountAmount =
+    overallDiscountType === 'percent'
+      ? Math.min(preOverallTaxable, (preOverallTaxable * Math.min(100, safeOverallInput)) / 100)
+      : Math.min(preOverallTaxable, safeOverallInput);
+
+  const taxableAmount = Math.max(0, preOverallTaxable - overallDiscountAmount);
+  const ratio = preOverallTaxable > 0 ? taxableAmount / preOverallTaxable : 0;
+
+  const cgstTotal = effectiveGst ? Math.round(rawCgst * ratio * 100) / 100 : 0;
+  const sgstTotal = effectiveGst ? Math.round(rawSgst * ratio * 100) / 100 : 0;
+  const igstTotal = effectiveGst ? Math.round(rawIgst * ratio * 100) / 100 : 0;
+  const totalTax = Math.round((cgstTotal + sgstTotal + igstTotal) * 100) / 100;
+
+  const extraCharges = Math.max(0, Number(additionalCharges) || 0);
+  const grandTotal = Math.round((taxableAmount + totalTax + extraCharges) * 100) / 100;
+  const totalDiscount = Math.round((lineDiscount + overallDiscountAmount) * 100) / 100;
+
+  return {
+    calculatedItems,
+    subtotal: Math.round(subtotal * 100) / 100,
+    lineDiscount: Math.round(lineDiscount * 100) / 100,
+    overallDiscountAmount: Math.round(overallDiscountAmount * 100) / 100,
+    totalDiscount,
+    taxableAmount: Math.round(taxableAmount * 100) / 100,
+    cgstTotal,
+    sgstTotal,
+    igstTotal,
+    totalTax,
+    additionalCharges: Math.round(extraCharges * 100) / 100,
+    grandTotal,
+    supplyType,
+    amountInWords: convertNumberToIndianWords(grandTotal),
+  };
+}
+
+/**
+ * Backward-compatible aggregator used by QuotationManagement, PackageManagement, etc.
  */
 export function calculateInvoiceTotals(
   items: LineItem[],
@@ -75,50 +318,12 @@ export function calculateInvoiceTotals(
   companyStateCode: string,
   clientStateCode: string
 ) {
-  const calculatedItems = items.map((it) =>
-    calculateLineItem(it, isGstEnabled, companyStateCode, clientStateCode)
-  );
-
-  let subtotal = 0;
-  let totalDiscount = 0;
-  let taxableAmount = 0;
-  let cgstTotal = 0;
-  let sgstTotal = 0;
-  let igstTotal = 0;
-
-  for (const it of calculatedItems) {
-    const rawTotal = it.quantity * it.unitPrice;
-    const disc = (rawTotal * (it.discountPercent || 0)) / 100;
-    subtotal += rawTotal;
-    totalDiscount += disc;
-    taxableAmount += it.taxableAmount;
-    cgstTotal += it.cgstAmount;
-    sgstTotal += it.sgstAmount;
-    igstTotal += it.igstAmount;
-  }
-
-  const totalTax = cgstTotal + sgstTotal + igstTotal;
-  const grandTotal = Math.round((taxableAmount + totalTax) * 100) / 100;
-  const isIntraState = companyStateCode.trim() === clientStateCode.trim();
-  const supplyType = !isGstEnabled
-    ? ('non-gst' as const)
-    : isIntraState
-    ? ('intra-state' as const)
-    : ('inter-state' as const);
-
-  return {
-    calculatedItems,
-    subtotal: Math.round(subtotal * 100) / 100,
-    totalDiscount: Math.round(totalDiscount * 100) / 100,
-    taxableAmount: Math.round(taxableAmount * 100) / 100,
-    cgstTotal: Math.round(cgstTotal * 100) / 100,
-    sgstTotal: Math.round(sgstTotal * 100) / 100,
-    igstTotal: Math.round(igstTotal * 100) / 100,
-    totalTax: Math.round(totalTax * 100) / 100,
-    grandTotal,
-    supplyType,
-    amountInWords: convertNumberToIndianWords(grandTotal),
-  };
+  return computeInvoiceFinancials({
+    items,
+    isGstEnabled,
+    companyStateCode,
+    clientStateCode,
+  });
 }
 
 /**
@@ -140,14 +345,16 @@ export function generateHsnSummary(
   items: LineItem[],
   isGstEnabled: boolean,
   companyStateCode: string,
-  clientStateCode: string
+  clientStateCode: string,
+  taxMode?: TaxMode
 ): HsnSummaryRow[] {
-  if (!isGstEnabled) return [];
+  const supplyType = resolveSupplyType(taxMode, isGstEnabled, companyStateCode, clientStateCode);
+  if (supplyType === 'non-gst') return [];
 
   const summaryMap = new Map<string, HsnSummaryRow>();
 
   items.forEach((item) => {
-    const calc = calculateLineItem(item, true, companyStateCode, clientStateCode);
+    const calc = calculateLineItem(item, true, companyStateCode, clientStateCode, taxMode);
     const sac = item.hsnSac?.trim() || 'General';
 
     if (!summaryMap.has(sac)) {
@@ -187,7 +394,7 @@ export function generateHsnSummary(
  * e.g. 118000 -> "Rupees One Lakh Eighteen Thousand Only"
  */
 export function convertNumberToIndianWords(amount: number): string {
-  if (amount <= 0) return 'Rupees Zero Only';
+  if (!amount || amount <= 0) return 'Rupees Zero Only';
 
   const single = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
   const double = [
@@ -271,14 +478,27 @@ export function convertNumberToIndianWords(amount: number): string {
 }
 
 /**
- * Format currency with Indian Comma Separation (e.g. ₹ 1,50,000.00)
+ * Format currency with Indian Comma Separation (e.g. ₹1,50,000.00)
  */
 export function formatINR(val: number): string {
-  if (isNaN(val)) return '₹0.00';
+  const num = Number(val);
+  if (isNaN(num)) return '₹0.00';
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
     maximumFractionDigits: 2,
     minimumFractionDigits: 2,
-  }).format(val);
+  }).format(num);
+}
+
+/**
+ * PDF-safe INR string using "Rs." since standard Helvetica in jsPDF lacks the ₹ glyph.
+ */
+export function formatINRForPdf(val: number): string {
+  const num = Number(val);
+  if (isNaN(num)) return 'Rs. 0.00';
+  return `Rs. ${num.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }

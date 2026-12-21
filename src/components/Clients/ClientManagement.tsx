@@ -3,24 +3,18 @@ import {
   Users,
   Plus,
   Search,
-  Filter,
-  Building,
   Mail,
-  Phone,
   MapPin,
-  ExternalLink,
   Edit2,
   Trash2,
-  FileText,
-  Briefcase,
   X,
-  Check,
   ChevronRight,
   FolderGit2,
+  AlertCircle,
 } from 'lucide-react';
 import { Client, ClientProject, Invoice, Quotation } from '../../types';
 import { INDIAN_STATES } from '../../data/indianStates';
-import { formatINR } from '../../services/gstCalculator';
+import { formatINR, getInvoicePaidAmount } from '../../services/gstCalculator';
 
 interface ClientManagementProps {
   clients: Client[];
@@ -35,7 +29,6 @@ interface ClientManagementProps {
 export const ClientManagement: React.FC<ClientManagementProps> = ({
   clients,
   invoices,
-  quotations,
   onSaveClient,
   onDeleteClient,
   onCreateInvoiceForClient,
@@ -46,8 +39,9 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [formError, setFormError] = useState('');
 
-  // Form state for add/edit client
   const [formData, setFormData] = useState<Partial<Client>>({
     companyName: '',
     contactPerson: '',
@@ -58,25 +52,26 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
     pan: '',
     billingAddress: '',
     city: '',
-    state: 'Karnataka',
-    stateCode: '29',
+    state: 'Tamil Nadu',
+    stateCode: '33',
     pincode: '',
+    country: 'India',
     status: 'active',
     currency: 'INR',
     paymentTermsDays: 15,
   });
 
-  // Project form state
   const [projectForm, setProjectForm] = useState<Partial<ClientProject>>({
     name: '',
     description: '',
     status: 'in-progress',
-    budget: 100000,
+    budget: 0,
     startDate: new Date().toISOString().split('T')[0],
-    techStack: ['React', 'TypeScript', 'Cloud'],
+    techStack: [],
   });
 
   const openCreateModal = () => {
+    setFormError('');
     setFormData({
       id: `client_${Date.now()}`,
       companyName: '',
@@ -88,9 +83,10 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
       pan: '',
       billingAddress: '',
       city: '',
-      state: 'Karnataka',
-      stateCode: '29',
+      state: 'Tamil Nadu',
+      stateCode: '33',
       pincode: '',
+      country: 'India',
       status: 'active',
       currency: 'INR',
       paymentTermsDays: 15,
@@ -101,7 +97,8 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
   };
 
   const openEditModal = (client: Client) => {
-    setFormData({ ...client });
+    setFormError('');
+    setFormData({ ...client, country: client.country || 'India' });
     setIsModalOpen(true);
   };
 
@@ -110,32 +107,34 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
     setFormData((prev) => ({
       ...prev,
       state: stateName,
-      stateCode: found ? found.code : '29',
+      stateCode: found ? found.code : prev.stateCode || '33',
     }));
   };
 
   const handleSaveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.companyName || !formData.contactPerson || !formData.email) {
-      alert('Please fill company name, contact person, and email');
+    setFormError('');
+    if (!formData.companyName?.trim()) {
+      setFormError('Client / Business Name is required.');
       return;
     }
 
     const clientToSave: Client = {
       id: formData.id || `client_${Date.now()}`,
-      companyName: formData.companyName || '',
-      contactPerson: formData.contactPerson || '',
-      designation: formData.designation || '',
-      email: formData.email || '',
-      phone: formData.phone || '',
-      gstin: formData.gstin || '',
-      pan: formData.pan || '',
-      billingAddress: formData.billingAddress || '',
-      city: formData.city || '',
-      state: formData.state || 'Karnataka',
-      stateCode: formData.stateCode || '29',
-      pincode: formData.pincode || '',
-      status: formData.status as any || 'active',
+      companyName: formData.companyName.trim(),
+      contactPerson: (formData.contactPerson || '').trim(),
+      designation: (formData.designation || '').trim() || undefined,
+      email: (formData.email || '').trim(),
+      phone: (formData.phone || '').trim(),
+      gstin: (formData.gstin || '').trim().toUpperCase() || undefined,
+      pan: (formData.pan || '').trim().toUpperCase() || undefined,
+      billingAddress: (formData.billingAddress || '').trim(),
+      city: (formData.city || '').trim(),
+      state: formData.state || 'Tamil Nadu',
+      stateCode: formData.stateCode || '33',
+      pincode: (formData.pincode || '').trim(),
+      country: (formData.country || 'India').trim() || 'India',
+      status: (formData.status as Client['status']) || 'active',
       currency: formData.currency || 'INR',
       paymentTermsDays: Number(formData.paymentTermsDays) || 15,
       projects: formData.projects || [],
@@ -144,7 +143,6 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
 
     onSaveClient(clientToSave);
     setIsModalOpen(false);
-
     if (selectedClient && selectedClient.id === clientToSave.id) {
       setSelectedClient(clientToSave);
     }
@@ -152,23 +150,28 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
 
   const handleAddProject = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedClient || !projectForm.name) return;
+    if (!selectedClient || !projectForm.name?.trim()) return;
 
     const newProject: ClientProject = {
       id: `proj_${Date.now()}`,
-      name: projectForm.name || '',
-      description: projectForm.description || '',
-      status: (projectForm.status as any) || 'in-progress',
+      name: projectForm.name.trim(),
+      description: (projectForm.description || '').trim(),
+      status: (projectForm.status as ClientProject['status']) || 'in-progress',
       budget: Number(projectForm.budget) || 0,
       startDate: projectForm.startDate || new Date().toISOString().split('T')[0],
-      techStack: typeof projectForm.techStack === 'string'
-        ? (projectForm.techStack as string).split(',').map((s) => s.trim())
-        : projectForm.techStack,
+      techStack:
+        typeof projectForm.techStack === 'string'
+          ? (projectForm.techStack as string)
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : projectForm.techStack || [],
     };
 
-    const updatedProjects = [...(selectedClient.projects || []), newProject];
-    const updatedClient = { ...selectedClient, projects: updatedProjects };
-
+    const updatedClient = {
+      ...selectedClient,
+      projects: [...(selectedClient.projects || []), newProject],
+    };
     onSaveClient(updatedClient);
     setSelectedClient(updatedClient);
     setIsProjectModalOpen(false);
@@ -176,81 +179,76 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
       name: '',
       description: '',
       status: 'in-progress',
-      budget: 100000,
+      budget: 0,
       startDate: new Date().toISOString().split('T')[0],
-      techStack: ['React', 'TypeScript'],
+      techStack: [],
     });
   };
 
-  // Filter clients
   const filteredClients = clients.filter((c) => {
+    const q = searchQuery.toLowerCase();
     const matchesSearch =
-      c.companyName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.contactPerson.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (c.gstin && c.gstin.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      c.email.toLowerCase().includes(searchQuery.toLowerCase());
-
+      c.companyName.toLowerCase().includes(q) ||
+      (c.contactPerson || '').toLowerCase().includes(q) ||
+      (c.gstin || '').toLowerCase().includes(q) ||
+      (c.email || '').toLowerCase().includes(q);
     const matchesStatus = statusFilter === 'all' ? true : c.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
-  // Client financial summary
   const getClientFinancials = (clientId: string) => {
-    const clientInvoices = invoices.filter((i) => i.clientId === clientId);
-    const totalBilled = clientInvoices.reduce((sum, i) => sum + i.grandTotal, 0);
-    const totalPaid = clientInvoices.reduce(
-      (sum, i) => sum + i.payments.reduce((pSum, p) => pSum + p.amount, 0),
-      0
-    );
+    const clientInvoices = invoices.filter((i) => i.clientId === clientId && i.status !== 'cancelled');
+    const totalBilled = clientInvoices.reduce((sum, i) => sum + (Number(i.grandTotal) || 0), 0);
+    const totalPaid = clientInvoices.reduce((sum, i) => sum + getInvoicePaidAmount(i), 0);
     const outstanding = Math.max(0, totalBilled - totalPaid);
     return { clientInvoices, totalBilled, totalPaid, outstanding };
   };
 
   return (
     <div className="space-y-6">
-      {/* Top Banner & Fast Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-            Client Directory & Relationship Management
+          <h1 className="text-xl font-bold text-navy-900 dark:text-white tracking-tight">
+            Client Details
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Track IT accounts, state codes for GST compliance, active projects, and financials.
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Save clients once and auto-populate billing details and GST codes on every invoice.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={openCreateModal}
-          className="px-3.5 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-lg shadow-sm transition-colors flex items-center gap-1.5 self-start sm:self-auto"
+          className="px-4 py-2 text-xs font-semibold text-white bg-navy-900 hover:bg-navy-800 dark:bg-gold-500 dark:text-navy-950 rounded-lg shadow-xs transition-colors flex items-center gap-1.5 self-start sm:self-auto"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Add New Client</span>
+          <span>Add Client</span>
         </button>
       </div>
 
-      {/* Search & Segmented Filter Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+      {/* Search & Status Filter */}
+      <div className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-800 rounded-xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3">
         <div className="relative w-full sm:w-80">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by client name, GSTIN, email..."
-            className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 text-slate-900 dark:text-white"
+            placeholder="Search client name, contact, GSTIN, email..."
+            className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-navy-800 border border-slate-200 dark:border-navy-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-gold-500 text-slate-900 dark:text-white"
           />
         </div>
 
-        {/* Interactive Segmented Filter Control */}
-        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg w-full sm:w-auto overflow-x-auto scrollbar-none">
+        <div className="flex items-center gap-1 bg-slate-100 dark:bg-navy-800 p-1 rounded-lg w-full sm:w-auto overflow-x-auto scrollbar-none">
           {(['all', 'active', 'lead', 'inactive'] as const).map((st) => (
             <button
               key={st}
+              type="button"
               onClick={() => setStatusFilter(st)}
               className={`px-3 py-1 text-xs font-medium rounded-md capitalize transition-colors whitespace-nowrap ${
                 statusFilter === st
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-navy-900 text-navy-900 dark:text-gold-300 shadow-xs font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-navy-900 dark:hover:text-white'
               }`}
             >
               {st} {st !== 'all' && `(${clients.filter((c) => c.status === st).length})`}
@@ -268,65 +266,65 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
           return (
             <div
               key={client.id}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+              className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-800 rounded-xl p-4 flex flex-col justify-between hover:border-gold-500/50 transition-colors shadow-xs"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                    <h2 className="text-sm font-bold text-navy-900 dark:text-white truncate">
                       {client.companyName}
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {client.contactPerson} {client.designation ? `· ${client.designation}` : ''}
+                      {client.contactPerson || '—'}{client.designation ? ` · ${client.designation}` : ''}
                     </p>
                   </div>
                   <span
-                    className={`text-[10px] font-medium px-2 py-0.5 rounded capitalize shrink-0 ${
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full capitalize shrink-0 ${
                       client.status === 'active'
                         ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
                         : client.status === 'lead'
-                        ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        ? 'bg-gold-50 dark:bg-gold-500/15 text-gold-600 dark:text-gold-300'
+                        : 'bg-slate-100 dark:bg-navy-800 text-slate-600 dark:text-slate-400'
                     }`}
                   >
                     {client.status}
                   </span>
                 </div>
 
-                <div className="mt-3.5 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
-                  <div className="flex items-center gap-2 truncate">
-                    <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="truncate">{client.email}</span>
-                  </div>
+                <div className="mt-3.5 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+                  {client.email && (
+                    <div className="flex items-center gap-2 truncate">
+                      <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="truncate">{client.email}</span>
+                    </div>
+                  )}
                   <div className="flex items-center gap-2 truncate">
                     <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <span className="truncate">
-                      {client.city}, {client.state} (Code: {client.stateCode})
+                      {[client.city, client.state].filter(Boolean).join(', ') || '—'}
+                      {client.country ? `, ${client.country}` : ''}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 text-[11px] font-mono">
                     <span className="text-slate-500">GSTIN:</span>
                     <span className="text-slate-800 dark:text-slate-200 font-medium">
-                      {client.gstin || 'Unregistered / B2C'}
+                      {client.gstin || 'Unregistered / Optional'}
                     </span>
                   </div>
                 </div>
 
-                {/* Financial overview strip */}
-                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2 text-xs">
+                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-navy-800 grid grid-cols-2 gap-2 text-xs">
                   <div>
                     <span className="text-[10px] text-slate-500">Total Billed</span>
-                    <p className="font-mono font-medium text-slate-900 dark:text-white tabular-nums">
+                    <p className="font-mono font-semibold text-navy-900 dark:text-white tabular-nums">
                       {formatINR(totalBilled)}
                     </p>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-500">Outstanding</span>
                     <p
-                      className={`font-mono font-medium tabular-nums ${
-                        outstanding > 0
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : 'text-slate-900 dark:text-white'
+                      className={`font-mono font-semibold tabular-nums ${
+                        outstanding > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-navy-900 dark:text-white'
                       }`}
                     >
                       {formatINR(outstanding)}
@@ -335,35 +333,55 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                 </div>
               </div>
 
-              {/* Bottom Card Actions */}
-              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-navy-800 flex flex-wrap items-center justify-between gap-2">
                 <button
+                  type="button"
                   onClick={() => setSelectedClient(client)}
-                  className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+                  className="text-xs font-semibold text-navy-800 dark:text-gold-400 hover:underline flex items-center gap-1"
                 >
-                  <span>View Details & Projects ({projectCount})</span>
+                  <span>View Details ({projectCount})</span>
                   <ChevronRight className="w-3 h-3" />
                 </button>
 
                 <div className="flex items-center gap-1">
                   <button
+                    type="button"
                     onClick={() => openEditModal(client)}
-                    className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded transition-colors"
+                    className="p-1.5 text-slate-400 hover:text-navy-900 dark:hover:text-white rounded"
                     title="Edit Client"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
-                  <button
-                    onClick={() => {
-                      if (confirm(`Delete client ${client.companyName}?`)) {
-                        onDeleteClient(client.id);
-                      }
-                    }}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded transition-colors"
-                    title="Delete Client"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {confirmDeleteId === client.id ? (
+                    <div className="flex items-center gap-1 text-[10px] bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDeleteClient(client.id);
+                          setConfirmDeleteId(null);
+                        }}
+                        className="font-bold text-rose-600"
+                      >
+                        Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="text-slate-500"
+                      >
+                        No
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(client.id)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 rounded"
+                      title="Delete Client"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -371,29 +389,39 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
         })}
 
         {filteredClients.length === 0 && (
-          <div className="col-span-full py-12 text-center text-slate-500 dark:text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
-            <Users className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
-            <p className="text-sm font-medium">No clients found</p>
-            <p className="text-xs text-slate-400 mt-1">Try refining your search query or add a new client.</p>
+          <div className="col-span-full py-12 text-center text-slate-500 dark:text-slate-400 border border-dashed border-slate-200 dark:border-navy-800 rounded-xl bg-white dark:bg-navy-900">
+            <Users className="w-8 h-8 mx-auto text-slate-300 dark:text-navy-700 mb-2" />
+            <p className="text-sm font-semibold text-navy-900 dark:text-white">No clients saved yet</p>
+            <p className="text-xs text-slate-400 mt-1 mb-4">
+              Add your first client to reuse their details across invoices and quotations.
+            </p>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="px-4 py-2 text-xs font-semibold text-white bg-navy-900 hover:bg-navy-800 dark:bg-gold-500 dark:text-navy-950 rounded-lg inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add First Client</span>
+            </button>
           </div>
         )}
       </div>
 
-      {/* Client Detail Drawer / Modal */}
+      {/* Client Detail Modal */}
       {selectedClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-3xl w-full max-h-[92dvh] flex flex-col shadow-xl overflow-hidden">
-            {/* Modal Header */}
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-navy-950/65 backdrop-blur-xs">
+          <div className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-xl max-w-3xl w-full max-h-[92dvh] flex flex-col shadow-xl overflow-hidden">
+            <div className="p-4 border-b border-slate-200 dark:border-navy-800 flex items-center justify-between">
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                <h3 className="text-base font-bold text-navy-900 dark:text-white">
                   {selectedClient.companyName}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {selectedClient.contactPerson} · {selectedClient.city}, {selectedClient.state} (Code: {selectedClient.stateCode})
+                  {selectedClient.contactPerson || '—'} · {[selectedClient.city, selectedClient.state].filter(Boolean).join(', ')}
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedClient(null)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
               >
@@ -401,57 +429,57 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
               </button>
             </div>
 
-            {/* Modal Body */}
             <div className="p-4 sm:p-5 overflow-y-auto space-y-6">
-              {/* Quick Actions Bar */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => {
                     const c = selectedClient;
                     setSelectedClient(null);
                     onCreateInvoiceForClient(c);
                   }}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-lg flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-navy-900 hover:bg-navy-800 dark:bg-gold-500 dark:text-navy-950 rounded-lg flex items-center gap-1.5"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Create Invoice</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     const c = selectedClient;
                     setSelectedClient(null);
                     onCreateQuoteForClient(c);
                   }}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-navy-800 hover:bg-slate-200 dark:hover:bg-navy-700 rounded-lg flex items-center gap-1.5"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Create Quotation</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setIsProjectModalOpen(true)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-navy-800 hover:bg-slate-200 dark:hover:bg-navy-700 rounded-lg flex items-center gap-1.5"
                 >
                   <FolderGit2 className="w-3.5 h-3.5" />
-                  <span>Log IT Project</span>
+                  <span>Add Project</span>
                 </button>
               </div>
 
-              {/* Client Profile Metadata Grid */}
-              <div className="bg-slate-50 dark:bg-slate-800/50 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div className="bg-slate-50 dark:bg-navy-800/50 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                 <div>
-                  <span className="text-[10px] text-slate-500 uppercase tracking-wider">GSTIN Number</span>
+                  <span className="text-[10px] text-slate-500 uppercase tracking-wider">GSTIN</span>
                   <p className="font-mono font-medium text-slate-900 dark:text-white mt-0.5">
-                    {selectedClient.gstin || 'Unregistered B2C'}
+                    {selectedClient.gstin || 'Unregistered'}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-500 uppercase tracking-wider">PAN</span>
+                  <span className="text-[10px] text-slate-500 uppercase tracking-wider">Phone</span>
                   <p className="font-mono font-medium text-slate-900 dark:text-white mt-0.5">
-                    {selectedClient.pan || 'N/A'}
+                    {selectedClient.phone || '—'}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-500 uppercase tracking-wider">Payment Credit Period</span>
+                  <span className="text-[10px] text-slate-500 uppercase tracking-wider">Payment Terms</span>
                   <p className="font-medium text-slate-900 dark:text-white mt-0.5">
                     Net {selectedClient.paymentTermsDays || 15} Days
                   </p>
@@ -459,79 +487,26 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                 <div className="sm:col-span-3">
                   <span className="text-[10px] text-slate-500 uppercase tracking-wider">Billing Address</span>
                   <p className="text-slate-800 dark:text-slate-200 mt-0.5">
-                    {selectedClient.billingAddress}, {selectedClient.city}, {selectedClient.state} - {selectedClient.pincode}
+                    {[
+                      selectedClient.billingAddress,
+                      selectedClient.city,
+                      selectedClient.state,
+                      selectedClient.pincode,
+                      selectedClient.country || 'India',
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
                   </p>
                 </div>
               </div>
 
-              {/* Projects & Deliverables */}
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <h4 className="text-xs font-semibold text-slate-900 dark:text-white uppercase tracking-wider">
-                    IT Projects & Sprints
-                  </h4>
-                  <button
-                    onClick={() => setIsProjectModalOpen(true)}
-                    className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Add Project</span>
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {selectedClient.projects && selectedClient.projects.length > 0 ? (
-                    selectedClient.projects.map((proj) => (
-                      <div
-                        key={proj.id}
-                        className="p-3 border border-slate-200 dark:border-slate-800 rounded-lg text-xs"
-                      >
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <p className="font-medium text-slate-900 dark:text-white">{proj.name}</p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                              {proj.description}
-                            </p>
-                          </div>
-                          <span className="text-[10px] font-medium px-2 py-0.5 rounded capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                            {proj.status}
-                          </span>
-                        </div>
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500">
-                          <div className="flex items-center gap-2">
-                            <span>Started: {proj.startDate}</span>
-                            <span>·</span>
-                            <span>Budget: <strong className="font-mono text-slate-900 dark:text-white">{formatINR(proj.budget)}</strong></span>
-                          </div>
-                          {proj.techStack && (
-                            <div className="flex items-center gap-1">
-                              {proj.techStack.map((tech, i) => (
-                                <span
-                                  key={i}
-                                  className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-[10px] rounded text-slate-600 dark:text-slate-300 font-mono"
-                                >
-                                  {tech}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-slate-400 italic">No projects recorded yet for this client.</p>
-                  )}
-                </div>
-              </div>
-
-              {/* Linked Invoices */}
-              <div>
-                <h4 className="text-xs font-semibold text-slate-900 dark:text-white uppercase tracking-wider mb-2">
-                  Invoice & Billing History
+                <h4 className="text-xs font-bold text-navy-900 dark:text-white uppercase tracking-wider mb-2">
+                  Invoice History
                 </h4>
-                <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+                <div className="border border-slate-200 dark:border-navy-800 rounded-lg overflow-x-auto">
                   <table className="w-full text-left text-xs whitespace-nowrap">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                    <thead className="bg-slate-50 dark:bg-navy-800/60 border-b border-slate-200 dark:border-navy-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       <tr>
                         <th className="py-2 px-3">Invoice #</th>
                         <th className="py-2 px-3">Date</th>
@@ -539,7 +514,7 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                         <th className="py-2 px-3 text-center">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tbody className="divide-y divide-slate-100 dark:divide-navy-800">
                       {invoices
                         .filter((inv) => inv.clientId === selectedClient.id)
                         .map((inv) => (
@@ -549,17 +524,15 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                             <td className="py-2 px-3 text-right font-mono font-medium tabular-nums">
                               {formatINR(inv.grandTotal)}
                             </td>
-                            <td className="py-2 px-3 text-center">
-                              <span className="text-[10px] font-medium capitalize text-slate-600 dark:text-slate-400">
-                                {inv.status}
-                              </span>
+                            <td className="py-2 px-3 text-center capitalize text-[11px]">
+                              {inv.status.replace('_', ' ')}
                             </td>
                           </tr>
                         ))}
                       {invoices.filter((inv) => inv.clientId === selectedClient.id).length === 0 && (
                         <tr>
                           <td colSpan={4} className="py-4 text-center text-slate-400 italic">
-                            No invoices generated yet for this client.
+                            No invoices created for this client yet.
                           </td>
                         </tr>
                       )}
@@ -574,129 +547,102 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
 
       {/* Add / Edit Client Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-xl w-full max-h-[90vh] flex flex-col shadow-xl">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                {formData.id && clients.some((c) => c.id === formData.id)
-                  ? 'Edit Client Profile'
-                  : 'Add New Client Profile'}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-950/65 backdrop-blur-xs">
+          <div className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-xl max-w-xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="p-4 border-b border-slate-200 dark:border-navy-800 flex items-center justify-between bg-slate-50 dark:bg-navy-800/60">
+              <h3 className="text-sm font-bold text-navy-900 dark:text-white">
+                {formData.id && clients.some((c) => c.id === formData.id) ? 'Edit Client' : 'Add New Client'}
               </h3>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
+                className="text-slate-400 hover:text-slate-600 p-1"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleSaveSubmit} className="p-5 overflow-y-auto space-y-4 text-xs">
+              {formError && (
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Company Name *
+                    Client or Business Name *
                   </label>
                   <input
                     type="text"
                     required
                     value={formData.companyName || ''}
                     onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
-                    placeholder="e.g. ZetaFin Payments Ltd."
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-600"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   />
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Contact Person *
+                    Contact Person
                   </label>
                   <input
                     type="text"
-                    required
                     value={formData.contactPerson || ''}
                     onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
-                    placeholder="e.g. Arjun Singhal"
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-600"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   />
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Designation
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.designation || ''}
-                    onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
-                    placeholder="e.g. VP Engineering"
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-600"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Email Address *
+                    Email Address
                   </label>
                   <input
                     type="email"
-                    required
                     value={formData.email || ''}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="client@domain.com"
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   />
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Phone / Mobile
+                    Phone Number
                   </label>
                   <input
                     type="text"
                     value={formData.phone || ''}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="+91 98200 12345"
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   />
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    GSTIN (15 Digits)
+                    GSTIN (optional)
                   </label>
                   <input
                     type="text"
+                    maxLength={15}
                     value={formData.gstin || ''}
                     onChange={(e) => {
                       const val = e.target.value.toUpperCase();
-                      setFormData({ ...formData, gstin: val });
-                      if (val.length >= 2) {
-                        const code = val.substring(0, 2);
-                        const match = INDIAN_STATES.find((s) => s.code === code);
-                        if (match) {
-                          setFormData((prev) => ({
-                            ...prev,
-                            state: match.name,
-                            stateCode: match.code,
-                          }));
+                      setFormData((prev) => {
+                        const next = { ...prev, gstin: val };
+                        if (val.length >= 2) {
+                          const match = INDIAN_STATES.find((s) => s.code === val.substring(0, 2));
+                          if (match) {
+                            next.state = match.name;
+                            next.stateCode = match.code;
+                          }
                         }
-                      }
+                        return next;
+                      });
                     }}
-                    placeholder="e.g. 27AABCZ9876K1Z2"
-                    className="w-full px-3 py-1.5 font-mono border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    PAN
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.pan || ''}
-                    onChange={(e) => setFormData({ ...formData, pan: e.target.value.toUpperCase() })}
-                    placeholder="e.g. AABCZ9876K"
-                    className="w-full px-3 py-1.5 font-mono border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 font-mono border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -708,8 +654,7 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                     type="text"
                     value={formData.billingAddress || ''}
                     onChange={(e) => setFormData({ ...formData, billingAddress: e.target.value })}
-                    placeholder="Office address, tech park, tower..."
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -721,19 +666,18 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                     type="text"
                     value={formData.city || ''}
                     onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                    placeholder="Bengaluru / Mumbai"
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   />
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    State (Sets GST Split)
+                    State
                   </label>
                   <select
-                    value={formData.state || 'Karnataka'}
+                    value={formData.state || 'Tamil Nadu'}
                     onChange={(e) => handleStateChange(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   >
                     {INDIAN_STATES.map((st) => (
                       <option key={st.code} value={st.name}>
@@ -751,50 +695,62 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                     type="text"
                     value={formData.pincode || ''}
                     onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
-                    placeholder="560103"
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 font-mono border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   />
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Credit Terms (Days)
+                    Country
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.country || 'India'}
+                    onChange={(e) => setFormData({ ...formData, country: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Payment Terms (Days)
                   </label>
                   <input
                     type="number"
-                    value={formData.paymentTermsDays || 15}
+                    min={0}
+                    value={formData.paymentTermsDays ?? 15}
                     onChange={(e) => setFormData({ ...formData, paymentTermsDays: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   />
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Client Status
+                    Status
                   </label>
                   <select
                     value={formData.status || 'active'}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value as Client['status'] })}
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   >
-                    <option value="active">Active Client</option>
-                    <option value="lead">Sales Lead</option>
+                    <option value="active">Active</option>
+                    <option value="lead">Lead</option>
                     <option value="inactive">Inactive</option>
                   </select>
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2">
+              <div className="pt-4 border-t border-slate-200 dark:border-navy-800 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                  className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-navy-800 rounded-lg"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition-colors"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-navy-900 hover:bg-navy-800 dark:bg-gold-500 dark:text-navy-950 rounded-lg"
                 >
                   Save Client
                 </button>
@@ -806,58 +762,55 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
 
       {/* Add Project Modal */}
       {isProjectModalOpen && selectedClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full shadow-xl">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Log Project for {selectedClient.companyName}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-950/65 backdrop-blur-xs">
+          <div className="bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-xl max-w-md w-full shadow-xl overflow-hidden">
+            <div className="p-4 border-b border-slate-200 dark:border-navy-800 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-navy-900 dark:text-white">
+                Add Project — {selectedClient.companyName}
               </h3>
               <button
+                type="button"
                 onClick={() => setIsProjectModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
+                className="text-slate-400 hover:text-slate-600 p-1"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-
             <form onSubmit={handleAddProject} className="p-4 space-y-3 text-xs">
               <div>
                 <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Project Title *
+                  Project Name *
                 </label>
                 <input
                   type="text"
                   required
                   value={projectForm.name || ''}
                   onChange={(e) => setProjectForm({ ...projectForm, name: e.target.value })}
-                  placeholder="e.g. Next.js SaaS Revamp"
-                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                 />
               </div>
-
               <div>
                 <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Scope & Deliverables
+                  Description
                 </label>
                 <textarea
                   rows={2}
                   value={projectForm.description || ''}
                   onChange={(e) => setProjectForm({ ...projectForm, description: e.target.value })}
-                  placeholder="Summary of engineering deliverables..."
-                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                 />
               </div>
-
-              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Contract Budget (₹)
+                    Budget (₹)
                   </label>
                   <input
                     type="number"
-                    value={projectForm.budget || 0}
+                    min={0}
+                    value={projectForm.budget ?? 0}
                     onChange={(e) => setProjectForm({ ...projectForm, budget: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                    className="w-full px-3 py-2 font-mono border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   />
                 </div>
                 <div>
@@ -866,8 +819,8 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                   </label>
                   <select
                     value={projectForm.status || 'in-progress'}
-                    onChange={(e) => setProjectForm({ ...projectForm, status: e.target.value as any })}
-                    className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    onChange={(e) => setProjectForm({ ...projectForm, status: e.target.value as ClientProject['status'] })}
+                    className="w-full px-3 py-2 border border-slate-300 dark:border-navy-700 rounded-lg bg-white dark:bg-navy-800 text-slate-900 dark:text-white"
                   >
                     <option value="in-progress">In Progress</option>
                     <option value="completed">Completed</option>
@@ -875,35 +828,17 @@ export const ClientManagement: React.FC<ClientManagementProps> = ({
                   </select>
                 </div>
               </div>
-
-              <div>
-                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Tech Stack (comma separated)
-                </label>
-                <input
-                  type="text"
-                  value={
-                    Array.isArray(projectForm.techStack)
-                      ? projectForm.techStack.join(', ')
-                      : projectForm.techStack || ''
-                  }
-                  onChange={(e) => setProjectForm({ ...projectForm, techStack: e.target.value as any })}
-                  placeholder="React, Node.js, AWS, PostgreSQL"
-                  className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2">
+              <div className="pt-3 border-t border-slate-200 dark:border-navy-800 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsProjectModalOpen(false)}
-                  className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-400"
+                  className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-3.5 py-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg"
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-navy-900 dark:bg-gold-500 dark:text-navy-950 rounded-lg"
                 >
                   Save Project
                 </button>

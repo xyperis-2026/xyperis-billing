@@ -179,7 +179,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
             {isSignupMode ? 'Create New Account' : 'Sign In'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            {companyName || 'Xyperis Pvt. Ltd.'} · Billing, CRM & GST Suite
+            {companyName || 'XYPERIS TECH PRIVATE LIMITED'} · Innovate. Integrate. Ascend.
           </p>
         </div>
 
@@ -454,7 +454,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ companyName, onAuthenticated
 
         <div className="px-4 sm:px-6 py-3.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
           <span>Cloud-verified role access</span>
-          <span className="font-mono">Xyperis Pvt. Ltd.</span>
+          <span className="font-mono">XYPERIS TECH PRIVATE LIMITED</span>
         </div>
       </div>
     </div>

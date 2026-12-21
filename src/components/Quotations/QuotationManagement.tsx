@@ -60,28 +60,30 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
   const [splitViewMode, setSplitViewMode] = useState(true);
   const [mobileEditorTab, setMobileEditorTab] = useState<'form' | 'preview'>('form');
   const [previewQuote, setPreviewQuote] = useState<Quotation | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   // Form State
   const [formData, setFormData] = useState<Partial<Quotation>>({
-    quotationNumber: `${company.quotationPrefix || 'QT-2026-'}${String(quotations.length + 1).padStart(3, '0')}`,
+    quotationNumber: `${company.quotationPrefix || 'QT'}-${String(quotations.length + 1).padStart(3, '0')}`,
     date: new Date().toISOString().split('T')[0],
     validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     clientId: '',
     clientName: '',
     clientEmail: '',
     clientState: company.state,
-    isGstQuote: true,
+    isGstQuote: Boolean(company.gstin),
     status: 'sent',
     items: [
       {
         id: `qitem_${Date.now()}`,
-        description: 'Cloud Infrastructure & DevOps Retainer',
-        hsnSac: '998315',
+        description: '',
+        hsnSac: '998314',
         quantity: 1,
-        unit: 'mo',
-        unitPrice: 85000,
+        unit: 'project',
+        unitPrice: 0,
         discountPercent: 0,
-        taxRate: 18,
+        taxRate: company.gstin ? 18 : 0,
       },
     ],
     notes: 'Quote is valid for 30 calendar days from issue date.',
@@ -103,8 +105,8 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
   }, [initialCreatePackage]);
 
   const handleOpenNewQuote = (prefillClient?: Client, prefillPackage?: ServicePackage) => {
-    const targetClient = prefillClient || clients[0];
-    const isGst = prefillPackage ? prefillPackage.isGstApplicable : true;
+    const targetClient = prefillClient;
+    const isGst = prefillPackage ? prefillPackage.isGstApplicable : Boolean(company.gstin);
     const initialItems: LineItem[] = prefillPackage
       ? prefillPackage.items.map((item, idx) => ({
           ...item,
@@ -114,19 +116,19 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
       : [
           {
             id: `qitem_${Date.now()}`,
-            description: 'Enterprise IT Software Engineering & Sprint Deliverables',
+            description: '',
             hsnSac: '998314',
             quantity: 1,
             unit: 'project',
-            unitPrice: 200000,
+            unitPrice: 0,
             discountPercent: 0,
-            taxRate: 18,
+            taxRate: isGst ? 18 : 0,
           },
         ];
 
     setFormData({
       id: `quote_${Date.now()}`,
-      quotationNumber: `${company.quotationPrefix || 'QT-2026-'}${String(quotations.length + 1).padStart(3, '0')}`,
+      quotationNumber: `${company.quotationPrefix || 'QT'}-${String(quotations.length + 1).padStart(3, '0')}`,
       date: new Date().toISOString().split('T')[0],
       validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
       clientId: targetClient ? targetClient.id : '',
@@ -138,10 +140,11 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
       items: initialItems,
       notes: prefillPackage?.notes
         ? `Package: ${prefillPackage.name} (${prefillPackage.code}). ${prefillPackage.notes}`
-        : 'Estimate includes complete architecture review, code review, and QA verification.',
+        : '',
       termsAndConditions: prefillPackage?.termsAndConditions || company.defaultTerms,
       createdAt: new Date().toISOString(),
     });
+    setFormError(null);
     setMobileEditorTab('form');
     setIsEditorOpen(true);
   };
@@ -172,6 +175,7 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
 
   const handleEditQuote = (q: Quotation) => {
     setFormData({ ...q });
+    setFormError(null);
     setMobileEditorTab('form');
     setIsEditorOpen(true);
   };
@@ -195,7 +199,7 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
       hsnSac: '998314',
       quantity: 1,
       unit: 'hrs',
-      unitPrice: 3500,
+      unitPrice: 0,
       discountPercent: 0,
       taxRate: formData.isGstQuote ? 18 : 0,
     };
@@ -228,10 +232,11 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
 
   const handleSaveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.quotationNumber || !formData.clientName) {
-      alert('Please fill quotation number and select client');
+    if (!formData.quotationNumber?.trim() || !formData.clientName?.trim()) {
+      setFormError('Please enter a quotation number and select or enter a client.');
       return;
     }
+    setFormError(null);
 
     const quoteToSave: Quotation = {
       id: formData.id || `quote_${Date.now()}`,
@@ -408,17 +413,33 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        onClick={() => {
-                          if (confirm(`Delete quotation ${q.quotationNumber}?`)) {
-                            onDeleteQuotation(q.id);
-                          }
-                        }}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                        title="Delete Quotation"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {pendingDeleteId === q.id ? (
+                        <div className="flex items-center gap-1 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-md px-1.5 py-0.5">
+                          <button
+                            onClick={() => {
+                              onDeleteQuotation(q.id);
+                              setPendingDeleteId(null);
+                            }}
+                            className="text-[10px] font-semibold text-rose-700 dark:text-rose-300 hover:underline px-1"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            onClick={() => setPendingDeleteId(null)}
+                            className="text-[10px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 px-1"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setPendingDeleteId(q.id)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                          title="Delete Quotation"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -521,6 +542,12 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                   splitViewMode ? 'w-full lg:w-1/2 border-r border-slate-200 dark:border-slate-800' : 'w-full'
                 } ${mobileEditorTab === 'preview' ? 'hidden lg:block' : 'block'}`}
               >
+                {formError && (
+                  <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 px-3 py-2 rounded-lg text-[11px] font-medium">
+                    {formError}
+                  </div>
+                )}
+
                 {/* GST Toggle */}
                 <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-xl p-3.5 flex items-center justify-between">
                   <div>
@@ -528,7 +555,7 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                       GST Calculation
                     </h4>
                     <p className="text-[11px] text-slate-500">
-                      Optionally include 18% standard IT tax calculation or present a net estimate.
+                      Enable configurable GST rates per item or present a non-tax estimate.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -859,12 +886,15 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                       </div>
                     </div>
 
-                    {/* Authority Signatures: Client Signature -> Company Seal -> Both Founders (2 columns) */}
+                    {/* Authority Signatures: Client Signature -> Company Seal -> Configured Signatories (2 columns) */}
                     <div className="border border-slate-200 rounded overflow-hidden bg-white">
-                      {/* 1. Client Signature & Acceptance */}
                       <div className="p-2.5 bg-slate-50 border-b border-slate-200 text-[9px]">
                         <p className="font-bold text-slate-900 uppercase tracking-wide">Proposal Signoff & Client Acceptance</p>
-                        <p className="text-slate-500 mt-0.5 break-words">To approve this estimate, please sign below or confirm via email to xyperistech@gmail.com</p>
+                        <p className="text-slate-500 mt-0.5 break-words">
+                          {company.email
+                            ? `To approve this estimate, please sign below or confirm via email to ${company.email}`
+                            : 'To approve this estimate, please sign below and return a signed copy.'}
+                        </p>
                         <div className="flex flex-wrap items-end gap-x-4 gap-y-2 mt-2.5 text-slate-600 font-mono">
                           <div className="flex items-end gap-1.5 flex-1 min-w-[140px]">
                             <span className="shrink-0">Client Signature:</span>
@@ -877,16 +907,14 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                         </div>
                       </div>
 
-                      {/* 2. Xyperis Tech Company Seal */}
                       <div className="p-2.5 flex justify-center border-b border-slate-200">
                         <div className="border-2 border-dashed border-slate-400 rounded px-4 py-1.5 text-center bg-slate-50">
                           <p className="text-[8px] font-bold text-slate-600">[ Company Seal / Stamp ]</p>
-                          <p className="text-[9.5px] font-bold text-slate-900 mt-0.5 uppercase">{company.name || 'Xyperis Pvt. Ltd.'}</p>
+                          <p className="text-[9.5px] font-bold text-slate-900 mt-0.5 uppercase">{company.name || 'Company'}</p>
                           <p className="text-[7px] text-slate-400">Official Proposal Seal</p>
                         </div>
                       </div>
 
-                      {/* 3. Founders & Authorized Signatories (Same Div, 2 Columns) */}
                       <div className="p-2.5 grid grid-cols-2 gap-3 sm:gap-4 items-start">
                         {getCompanyAuthorities(company).map((auth, idx) => {
                           const isRight = idx % 2 === 1;
@@ -895,7 +923,7 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                               key={auth.id}
                               className={`min-w-0 ${isRight ? 'text-right' : 'text-left'} space-y-0.5 ${idx >= 2 ? 'pt-2 border-t border-slate-100' : ''}`}
                             >
-                              <p className="font-bold text-[9px] text-slate-900 break-words">For {company.name || 'Xyperis Pvt. Ltd.'}</p>
+                              <p className="font-bold text-[9px] text-slate-900 break-words">For {company.name || 'Company'}</p>
                               <div className={`h-6 flex items-end ${isRight ? 'justify-end' : ''}`}>
                                 <div className="w-full max-w-[112px] border-b border-slate-300 border-dashed" />
                               </div>
@@ -905,7 +933,7 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                               {auth.din && (
                                 <p className="text-[7.5px] font-mono text-slate-600 break-all">DIN: {auth.din}</p>
                               )}
-                              <p className="text-[8px] text-slate-500">Authorized Signatory</p>
+                              <p className="text-[8px] text-slate-500">Authorised Signatory</p>
                             </div>
                           );
                         })}
@@ -913,7 +941,7 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                     </div>
 
                     <p className="text-[8.5px] text-slate-400 text-center italic">
-                      Official Quotation issued by {company.name || 'Xyperis Pvt. Ltd.'}. Valid for 30 calendar days from issue date.
+                      Official Quotation issued by {company.name || 'Company'}. Valid for 30 calendar days from issue date.
                     </p>
                   </div>
                 </div>
@@ -968,15 +996,19 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                 <div className="flex flex-col sm:flex-row justify-between items-start gap-3 border-b border-slate-200 pb-4 sm:pb-5">
                   <div className="min-w-0">
                     <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 break-words">
-                      {(company.name || 'Xyperis Pvt. Ltd.').toUpperCase()}
+                      {(company.name || 'Company').toUpperCase()}
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">Enterprise IT Products, Cloud Services & Billing Suite</p>
+                    {company.tagline?.trim() && (
+                      <p className="text-xs text-slate-500 mt-0.5">{company.tagline}</p>
+                    )}
                     <p className="text-xs text-slate-600 mt-1">
-                      {company.addressLine1}, {company.city}, {company.state} - {company.pincode}
+                      {[company.addressLine1, company.city, company.state, company.pincode].filter(Boolean).join(', ')}
                     </p>
-                    <p className="text-xs text-slate-600 font-mono mt-0.5 break-all">
-                      GSTIN: {company.gstin} | PAN: {company.pan}
-                    </p>
+                    {(company.gstin || company.pan) && (
+                      <p className="text-xs text-slate-600 font-mono mt-0.5 break-all">
+                        {[company.gstin ? `GSTIN: ${company.gstin}` : '', company.pan ? `PAN: ${company.pan}` : ''].filter(Boolean).join(' | ')}
+                      </p>
+                    )}
                   </div>
                   <div className="sm:text-right shrink-0">
                     <span className="inline-block px-3 py-1 bg-slate-900 text-white text-xs font-bold rounded">
@@ -996,9 +1028,9 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                     Prepared For Client
                   </span>
                   <p className="font-bold text-sm text-slate-900 mt-1 break-words">{previewQuote.clientName}</p>
-                  <p className="text-slate-600 mt-0.5 break-words">Email: {previewQuote.clientEmail} · State: {previewQuote.clientState}</p>
+                  <p className="text-slate-600 mt-0.5 break-words">Email: {previewQuote.clientEmail || '-'} · State: {previewQuote.clientState}</p>
                   <p className="text-slate-500 mt-0.5">
-                    Proposal Status: <strong className="uppercase">{previewQuote.status}</strong> · Tax Mode: {previewQuote.isGstQuote ? 'GST Included (18%)' : 'Non-GST'}
+                    Proposal Status: <strong className="uppercase">{previewQuote.status}</strong> · Tax Mode: {previewQuote.isGstQuote ? 'GST Applicable' : 'Non-GST'}
                   </p>
                 </div>
 
@@ -1058,12 +1090,15 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                   </div>
                 </div>
 
-                {/* Authority Signatures: Client Signature -> Company Seal -> Both Founders (2 columns) */}
+                {/* Authority Signatures */}
                 <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
-                  {/* 1. Client Signature & Acceptance */}
                   <div className="p-3.5 bg-slate-50 border-b border-slate-200 text-xs">
                     <p className="font-bold text-slate-900 uppercase tracking-wide">Proposal Acceptance & Client Sign-Off</p>
-                    <p className="text-slate-600 mt-1 break-words">To accept this quotation, please sign below or confirm via email to xyperistech@gmail.com</p>
+                    <p className="text-slate-600 mt-1 break-words">
+                      {company.email
+                        ? `To accept this quotation, please sign below or confirm via email to ${company.email}`
+                        : 'To accept this quotation, please sign below and return a signed copy.'}
+                    </p>
                     <div className="flex flex-wrap items-end gap-x-6 gap-y-2 mt-4 text-slate-500 font-mono text-[11px]">
                       <div className="flex items-end gap-2 flex-1 min-w-[170px]">
                         <span className="shrink-0">Client Signature:</span>
@@ -1076,16 +1111,14 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                     </div>
                   </div>
 
-                  {/* 2. Xyperis Tech Company Seal */}
                   <div className="p-4 flex justify-center border-b border-slate-200">
                     <div className="border-2 border-dashed border-slate-400 rounded-lg px-6 py-2.5 text-center bg-slate-50">
                       <p className="text-[10px] font-bold text-slate-600">[ Company Seal / Stamp ]</p>
-                      <p className="text-xs font-bold text-slate-900 mt-0.5 uppercase">{company.name || 'Xyperis Pvt. Ltd.'}</p>
+                      <p className="text-xs font-bold text-slate-900 mt-0.5 uppercase">{company.name || 'Company'}</p>
                       <p className="text-[9px] text-slate-400">Official Proposal Seal</p>
                     </div>
                   </div>
 
-                  {/* 3. Founders & Authorized Signatories (Same Div, 2 Columns) */}
                   <div className="p-3 sm:p-4 grid grid-cols-2 gap-3 sm:gap-6 items-start">
                     {getCompanyAuthorities(company).map((auth, idx) => {
                       const isRight = idx % 2 === 1;
@@ -1094,7 +1127,7 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                           key={auth.id}
                           className={`min-w-0 ${isRight ? 'text-right' : 'text-left'} space-y-1 ${idx >= 2 ? 'pt-3 border-t border-slate-100' : ''}`}
                         >
-                          <p className="font-bold text-[11px] sm:text-xs text-slate-900 break-words">For {company.name || 'Xyperis Pvt. Ltd.'}</p>
+                          <p className="font-bold text-[11px] sm:text-xs text-slate-900 break-words">For {company.name || 'Company'}</p>
                           <div className={`h-9 flex items-end ${isRight ? 'justify-end' : ''}`}>
                             <div className="w-44 max-w-full border-b border-slate-400 border-dashed" />
                           </div>
@@ -1104,7 +1137,7 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                           {auth.din && (
                             <p className="text-[10px] font-mono text-slate-600 break-all">DIN: {auth.din}</p>
                           )}
-                          <p className="text-[10px] text-slate-500">Authorized Signatory</p>
+                          <p className="text-[10px] text-slate-500">Authorised Signatory</p>
                         </div>
                       );
                     })}
@@ -1112,7 +1145,7 @@ export const QuotationManagement: React.FC<QuotationManagementProps> = ({
                 </div>
 
                 <p className="text-[10px] text-slate-400 text-center italic pt-1 border-t border-slate-100">
-                  Official Quotation issued by {company.name || 'Xyperis Pvt. Ltd.'}. Valid for 30 calendar days from issue date.
+                  Official Quotation issued by {company.name || 'Company'}. Valid for 30 calendar days from issue date.
                 </p>
               </div>
             </div>

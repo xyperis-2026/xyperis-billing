@@ -17,6 +17,7 @@ export interface CompanyProfile {
   pan: string;
   state: string;
   stateCode: string;
+  country?: string;
   addressLine1: string;
   addressLine2?: string;
   city: string;
@@ -35,6 +36,7 @@ export interface CompanyProfile {
   invoicePrefix: string;
   quotationPrefix: string;
   defaultTerms: string;
+  defaultInvoiceNotes?: string;
   currencySymbol: string;
   currencyCode: string;
 }
@@ -53,6 +55,7 @@ export interface Client {
   state: string;
   stateCode: string;
   pincode: string;
+  country?: string;
   status: 'active' | 'lead' | 'inactive';
   currency: string;
   paymentTermsDays: number;
@@ -72,6 +75,7 @@ export interface ClientProject {
 
 export interface LineItem {
   id: string;
+  name?: string;
   description: string;
   hsnSac: string; // e.g. 998313 for IT consulting
   quantity: number;
@@ -92,14 +96,25 @@ export interface CalculatedItem extends LineItem {
   totalAmount: number;
 }
 
-export type InvoiceStatus = 'draft' | 'pending' | 'paid' | 'overdue' | 'cancelled';
+export type TaxMode = 'none' | 'gst' | 'cgst_sgst' | 'igst';
+
+export type InvoiceStatus =
+  | 'draft'
+  | 'unpaid'
+  | 'partially_paid'
+  | 'paid'
+  | 'overdue'
+  | 'cancelled'
+  | 'pending';
+
 export type QuotationStatus = 'draft' | 'sent' | 'accepted' | 'rejected' | 'converted';
 
 export interface PaymentRecord {
   id: string;
+  receiptNumber?: string;
   amount: number;
   paymentDate: string;
-  paymentMode: 'NEFT/RTGS' | 'UPI' | 'Card' | 'Cheque' | 'Cash';
+  paymentMode: 'NEFT/RTGS' | 'UPI' | 'Card' | 'Cheque' | 'Cash' | 'Bank Transfer';
   referenceNo: string;
   notes?: string;
 }
@@ -109,32 +124,47 @@ export interface Invoice {
   invoiceNumber: string;
   date: string;
   dueDate: string;
+  projectName?: string;
+  referenceNumber?: string;
   clientId: string;
   clientName: string;
+  clientContactPerson?: string;
+  clientEmail?: string;
+  clientPhone?: string;
   clientGstin?: string;
   clientAddress: string;
   clientCity: string;
   clientState: string;
   clientStateCode: string;
+  clientPincode?: string;
+  clientCountry?: string;
   placeOfSupply: string;
-  isGstInvoice: boolean; // toggle "With GST" or "Without GST"
+  isGstInvoice: boolean;
+  taxMode?: TaxMode;
   supplyType: 'intra-state' | 'inter-state' | 'non-gst';
   reverseCharge: boolean;
   items: LineItem[];
   subtotal: number;
   totalDiscount: number;
+  overallDiscount?: number;
+  overallDiscountType?: 'flat' | 'percent';
+  additionalCharges?: number;
+  additionalChargesLabel?: string;
   taxableAmount: number;
   cgstTotal: number;
   sgstTotal: number;
   igstTotal: number;
   totalTax: number;
   grandTotal: number;
+  advanceAmount?: number;
+  paymentMethod?: string;
   amountInWords: string;
   status: InvoiceStatus;
   payments: PaymentRecord[];
   notes?: string;
   termsAndConditions?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Quotation {
@@ -190,4 +220,3 @@ export interface ServicePackage {
   createdAt: string;
   updatedAt: string;
 }
-

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   LayoutDashboard,
   FileText,
+  FilePlus2,
   FileCheck2,
   Users,
   Building2,
@@ -29,7 +30,10 @@ export type ActiveTab =
 
 interface SidebarProps {
   activeTab: ActiveTab;
+  invoiceViewMode?: 'list' | 'create';
   setActiveTab: (tab: ActiveTab) => void;
+  onOpenCreateInvoice: () => void;
+  onOpenInvoiceHistory: () => void;
   currentUser: User;
   company: CompanyProfile;
   isDark: boolean;
@@ -44,7 +48,10 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
+  invoiceViewMode = 'list',
   setActiveTab,
+  onOpenCreateInvoice,
+  onOpenInvoiceHistory,
   currentUser,
   company,
   isDark,
@@ -58,100 +65,183 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [collapsed, setCollapsed] = useState(false);
 
-  const allNavItems = [
+  const brandName = company.name?.trim() || 'XYPERIS INVOICE';
+  const brandTagline = company.tagline?.trim() || 'Innovate. Integrate. Ascend.';
+
+  interface NavItem {
+    key: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    isActive: boolean;
+    onClick: () => void;
+    badge?: string;
+    badgeVariant?: 'warning' | 'default';
+  }
+
+  const primaryItems: NavItem[] = [
     {
-      id: 'dashboard' as ActiveTab,
+      key: 'dashboard',
       label: 'Dashboard',
       icon: LayoutDashboard,
-      roles: ['super_admin', 'finance_manager', 'sales_executive'],
+      isActive: activeTab === 'dashboard',
+      onClick: () => setActiveTab('dashboard'),
     },
     {
-      id: 'clients' as ActiveTab,
-      label: 'Clients (CRM)',
-      icon: Users,
-      badge: activeClientsCount > 0 ? `${activeClientsCount}` : undefined,
-      roles: ['super_admin', 'finance_manager', 'sales_executive'],
+      key: 'create-invoice',
+      label: 'Create Invoice',
+      icon: FilePlus2,
+      isActive: activeTab === 'invoices' && invoiceViewMode === 'create',
+      onClick: onOpenCreateInvoice,
     },
     {
-      id: 'packages' as ActiveTab,
-      label: 'Packages',
-      icon: Package,
-      badge: packagesCount > 0 ? `${packagesCount}` : undefined,
-      roles: ['super_admin', 'finance_manager', 'sales_executive'],
-    },
-    {
-      id: 'quotations' as ActiveTab,
-      label: 'Quotations',
-      icon: FileCheck2,
-      roles: ['super_admin', 'finance_manager', 'sales_executive'],
-    },
-    {
-      id: 'invoices' as ActiveTab,
-      label: 'Invoices',
+      key: 'invoices-history',
+      label: 'Invoice History',
       icon: FileText,
+      isActive: activeTab === 'invoices' && invoiceViewMode === 'list',
+      onClick: onOpenInvoiceHistory,
       badge: pendingInvoicesCount > 0 ? `${pendingInvoicesCount}` : undefined,
       badgeVariant: 'warning',
-      roles: ['super_admin', 'finance_manager'],
     },
     {
-      id: 'gst' as ActiveTab,
-      label: 'GST Reports',
-      icon: ReceiptText,
-      roles: ['super_admin', 'finance_manager'],
+      key: 'clients',
+      label: 'Client Details',
+      icon: Users,
+      isActive: activeTab === 'clients',
+      onClick: () => setActiveTab('clients'),
+      badge: activeClientsCount > 0 ? `${activeClientsCount}` : undefined,
     },
     {
-      id: 'company' as ActiveTab,
-      label: 'Settings & Profile',
+      key: 'company',
+      label: 'Company Settings',
       icon: Building2,
-      roles: ['super_admin'],
-    },
-    {
-      id: 'architecture' as ActiveTab,
-      label: 'System Schemas',
-      icon: Database,
-      roles: ['super_admin'],
+      isActive: activeTab === 'company',
+      onClick: () => setActiveTab('company'),
     },
   ];
 
-  const navItems = allNavItems.filter((item) => item.roles.includes(currentUser.role));
+  const secondaryItems: NavItem[] = [
+    {
+      key: 'quotations',
+      label: 'Quotations',
+      icon: FileCheck2,
+      isActive: activeTab === 'quotations',
+      onClick: () => setActiveTab('quotations'),
+    },
+    {
+      key: 'packages',
+      label: 'Service Packages',
+      icon: Package,
+      isActive: activeTab === 'packages',
+      onClick: () => setActiveTab('packages'),
+      badge: packagesCount > 0 ? `${packagesCount}` : undefined,
+    },
+    {
+      key: 'gst',
+      label: 'GST Reports',
+      icon: ReceiptText,
+      isActive: activeTab === 'gst',
+      onClick: () => setActiveTab('gst'),
+    },
+  ];
 
-  const handleNavClick = (id: ActiveTab) => {
-    setActiveTab(id);
-    onCloseMobile();
+  if (currentUser.role === 'super_admin') {
+    secondaryItems.push({
+      key: 'architecture',
+      label: 'System Schemas',
+      icon: Database,
+      isActive: activeTab === 'architecture',
+      onClick: () => setActiveTab('architecture'),
+    });
+  }
+
+  const renderNavButton = (item: NavItem, isMobileView: boolean) => {
+    const Icon = item.icon;
+    const isIconOnly = collapsed && !isMobileView;
+
+    return (
+      <button
+        key={item.key}
+        type="button"
+        onClick={() => {
+          item.onClick();
+          onCloseMobile();
+        }}
+        title={isIconOnly ? item.label : undefined}
+        className={`w-full flex items-center ${
+          isIconOnly ? 'justify-center px-0' : 'justify-between px-3'
+        } py-2.5 rounded-lg text-xs font-medium transition-all duration-150 text-left relative ${
+          item.isActive
+            ? 'bg-gold-500/15 text-gold-300 border border-gold-500/35 font-semibold'
+            : 'text-slate-200/85 hover:bg-navy-800 hover:text-white border border-transparent'
+        }`}
+      >
+        {item.isActive && !isIconOnly && (
+          <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-gold-500" />
+        )}
+        <div className="flex items-center gap-3 min-w-0">
+          <Icon
+            className={`w-4 h-4 shrink-0 transition-colors ${
+              item.isActive ? 'text-gold-400' : 'text-slate-400'
+            }`}
+          />
+          {(!collapsed || isMobileView) && <span className="truncate">{item.label}</span>}
+        </div>
+
+        {(!collapsed || isMobileView) && item.badge && (
+          <span
+            className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
+              item.badgeVariant === 'warning'
+                ? 'bg-gold-500/20 text-gold-300 border border-gold-500/30'
+                : 'bg-navy-800 text-slate-300 border border-navy-700'
+            }`}
+          >
+            {item.badge}
+          </span>
+        )}
+      </button>
+    );
   };
 
   const sidebarContent = (isMobileView: boolean) => (
-    <div className="flex flex-col h-full bg-slate-900 text-slate-300">
+    <div className="flex flex-col h-full bg-navy-900 text-slate-200">
       {/* Brand Header */}
-      <div className="h-16 px-4 flex items-center justify-between border-b border-slate-800/80 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white text-base shadow-sm shrink-0">
-            {company.name ? company.name.charAt(0) : 'X'}
-          </div>
+      <div className="h-16 px-4 flex items-center justify-between border-b border-navy-700/70 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {company.logoUrl ? (
+            <img
+              src={company.logoUrl}
+              alt={brandName}
+              className="w-9 h-9 rounded-lg object-contain bg-white p-0.5 border border-gold-500/40 shrink-0"
+            />
+          ) : (
+            <div className="w-9 h-9 rounded-lg bg-navy-800 border border-gold-500/50 flex items-center justify-center font-bold text-gold-400 text-sm shadow-sm shrink-0">
+              {brandName.charAt(0).toUpperCase()}
+            </div>
+          )}
           {(!collapsed || isMobileView) && (
             <div className="min-w-0">
-              <h1 className="text-xs font-bold tracking-tight text-white truncate">
-                {company.name || 'Xyperis Billing Software'}
+              <h1 className="text-[11px] font-bold tracking-wide text-white truncate uppercase">
+                {brandName}
               </h1>
-              <p className="text-[11px] text-slate-400 font-mono truncate">
-                GST: {company.gstin || '29AAACX1234F1Z8'}
-              </p>
+              <p className="text-[10px] text-gold-400/90 truncate">{brandTagline}</p>
             </div>
           )}
         </div>
 
         {isMobileView ? (
           <button
+            type="button"
             onClick={onCloseMobile}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
-            title="Close navigation"
+            className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-navy-800 transition-colors"
+            aria-label="Close navigation"
           >
             <X className="w-5 h-5" />
           </button>
         ) : (
           <button
+            type="button"
             onClick={() => setCollapsed(!collapsed)}
-            className="hidden lg:block text-slate-400 hover:text-white p-1 rounded-md hover:bg-slate-800 transition-colors"
+            className="hidden lg:block text-slate-300 hover:text-gold-400 p-1 rounded-md hover:bg-navy-800 transition-colors"
             title={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
           >
             {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
@@ -160,89 +250,58 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Navigation List */}
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-        {(!collapsed || isMobileView) && (
-          <div className="px-3 pt-2 pb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-            Platform Menu
-          </div>
-        )}
+      <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
+        <div className="space-y-1">
+          {(!collapsed || isMobileView) && (
+            <div className="px-3 pt-1 pb-1 text-[10px] font-bold tracking-widest text-gold-400/75 uppercase">
+              Billing Suite
+            </div>
+          )}
+          {primaryItems.map((item) => renderNavButton(item, isMobileView))}
+        </div>
 
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          const isIconOnly = collapsed && !isMobileView;
-
-          return (
-            <button
-              key={item.id}
-              onClick={() => handleNavClick(item.id)}
-              title={isIconOnly ? item.label : undefined}
-              className={`w-full flex items-center ${
-                isIconOnly ? 'justify-center px-0' : 'justify-between px-3'
-              } py-2.5 rounded-lg text-xs font-medium transition-all duration-150 text-left ${
-                isActive
-                  ? 'bg-blue-600 text-white shadow-xs font-semibold'
-                  : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <Icon
-                  className={`w-4 h-4 shrink-0 transition-colors ${
-                    isActive ? 'text-white' : 'text-slate-400'
-                  }`}
-                />
-                {(!collapsed || isMobileView) && <span className="truncate">{item.label}</span>}
-              </div>
-
-              {(!collapsed || isMobileView) && item.badge && (
-                <span
-                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                    item.badgeVariant === 'warning'
-                      ? isActive
-                        ? 'bg-blue-700 text-amber-200'
-                        : 'bg-amber-950/80 text-amber-300 border border-amber-800/50'
-                      : isActive
-                      ? 'bg-blue-700 text-blue-100'
-                      : 'bg-slate-800 text-slate-300'
-                  }`}
-                >
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+        <div className="space-y-1 pt-2 border-t border-navy-800">
+          {(!collapsed || isMobileView) && (
+            <div className="px-3 pt-1 pb-1 text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+              More Tools
+            </div>
+          )}
+          {secondaryItems.map((item) => renderNavButton(item, isMobileView))}
+        </div>
       </nav>
 
       {/* Footer Profile & Utilities */}
-      <div className="p-3 border-t border-slate-800/80 space-y-2 shrink-0">
+      <div className="p-3 border-t border-navy-700/70 space-y-2 shrink-0 bg-navy-950/40">
         <div className="flex items-center justify-between px-1.5 py-1">
           <button
+            type="button"
             onClick={toggleTheme}
-            className="flex items-center gap-2 text-xs text-slate-400 hover:text-slate-200 transition-colors"
+            className="flex items-center gap-2 text-xs text-slate-300 hover:text-gold-400 transition-colors"
             title="Toggle Light / Dark mode"
           >
-            {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
+            {isDark ? <Sun className="w-3.5 h-3.5 text-gold-400" /> : <Moon className="w-3.5 h-3.5" />}
             {(!collapsed || isMobileView) && <span>{isDark ? 'Light Mode' : 'Dark Mode'}</span>}
           </button>
           {(!collapsed || isMobileView) && (
-            <span className="text-[10px] text-slate-400 font-mono">v2.4.0</span>
+            <span className="text-[10px] text-slate-400 font-mono">
+              {company.gstin ? `GST ${company.stateCode}` : 'Ready'}
+            </span>
           )}
         </div>
 
         {/* User Card */}
         <div
-          className={`bg-slate-800/60 border border-slate-700/40 rounded-lg p-2 flex items-center ${
+          className={`bg-navy-800/80 border border-navy-700/80 rounded-lg p-2 flex items-center ${
             collapsed && !isMobileView ? 'justify-center' : 'justify-between'
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-full bg-blue-600/30 border border-blue-500/40 flex items-center justify-center text-xs font-bold text-blue-300 shrink-0">
-              {currentUser.name.charAt(0)}
+            <div className="w-7 h-7 rounded-full bg-gold-500/20 border border-gold-500/40 flex items-center justify-center text-xs font-bold text-gold-300 shrink-0">
+              {(currentUser.name || 'U').charAt(0).toUpperCase()}
             </div>
             {(!collapsed || isMobileView) && (
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-200 truncate">{currentUser.name}</p>
+                <p className="text-xs font-semibold text-white truncate">{currentUser.name}</p>
                 <p className="text-[10px] text-slate-400 capitalize truncate">
                   {currentUser.role.replace('_', ' ')}
                 </p>
@@ -251,12 +310,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           {(!collapsed || isMobileView) && (
             <button
+              type="button"
               onClick={() => {
                 onLogout();
                 onCloseMobile();
               }}
               title="Sign out"
-              className="text-slate-400 hover:text-rose-400 p-1 rounded transition-colors"
+              className="text-slate-300 hover:text-rose-400 p-1 rounded transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
@@ -268,26 +328,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Mobile Drawer Backdrop */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-xs lg:hidden transition-opacity"
+          className="fixed inset-0 z-40 bg-navy-950/70 backdrop-blur-xs lg:hidden transition-opacity no-print"
           onClick={onCloseMobile}
         />
       )}
 
-      {/* Mobile Drawer */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] transform transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] transform transition-transform duration-300 ease-in-out lg:hidden shadow-2xl no-print ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         {sidebarContent(true)}
       </aside>
 
-      {/* Desktop Persistent Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 border-r border-slate-800/80 transition-all duration-300 select-none z-30 ${
+        className={`hidden lg:flex flex-col shrink-0 border-r border-navy-800 transition-all duration-300 select-none z-30 no-print ${
           collapsed ? 'w-[72px]' : 'w-64'
         }`}
       >
